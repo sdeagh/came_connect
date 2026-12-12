@@ -26,8 +26,13 @@ CameWebsocketClient = api_module.CameWebsocketClient
 class _FakeWs:
     """Async context manager / iterator standing in for an aiohttp websocket."""
 
-    def __init__(self, messages: list) -> None:
+    def __init__(self, messages: list, error: Exception | None = None) -> None:
         self._messages = list(messages)
+        self._error = error
+        self.close_code = 1006 if error else 1000
+
+    def exception(self) -> Exception | None:
+        return self._error
 
     async def __aenter__(self) -> "_FakeWs":
         return self
@@ -100,6 +105,17 @@ class WebsocketClientTests(unittest.IsolatedAsyncioTestCase):
             session.ws_connect.call_args.kwargs["heartbeat"],
             api_module.WS_HEARTBEAT_SECONDS,
         )
+
+    async def test_disconnect_log_names_the_missed_heartbeat(self) -> None:
+        error = aiohttp.ServerTimeoutError("No PONG received after 15.0 seconds")
+        message = SimpleNamespace(type=aiohttp.WSMsgType.ERROR, data=error)
+        client, _ = self._make_client([_FakeWs([message], error=error)])
+
+        with self.assertLogs(api_module.WS_LOGGER, level="WARNING") as logs:
+            await self._run(client)
+
+        self.assertIn("close code 1006", logs.output[0])
+        self.assertIn("No PONG received", logs.output[0])
 
     async def test_resync_runs_on_reconnect_but_not_on_first_connect(self) -> None:
         on_reconnect = AsyncMock()
