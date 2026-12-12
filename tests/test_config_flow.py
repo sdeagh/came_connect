@@ -176,6 +176,22 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(result["data"][CONF_DEVICE_ID], DUMMY_DEVICE_ID)
+        self.assertEqual(
+            result["options"],
+            {const_module.CONF_REDIRECT_URI: const_module.DEFAULT_REDIRECT_URI},
+        )
+
+    async def test_user_step_logs_in_with_the_entered_redirect_uri(self) -> None:
+        flow, client_patch = _user_flow()
+        redirect_uri = "https://example.invalid/role"
+
+        with client_patch as client_class:
+            result = await flow.async_step_user(
+                {**USER_INPUT, const_module.CONF_REDIRECT_URI: f" {redirect_uri} "}
+            )
+
+        self.assertEqual(client_class.call_args.args[-1], redirect_uri)
+        self.assertEqual(result["options"], {const_module.CONF_REDIRECT_URI: redirect_uri})
 
     async def test_user_step_reports_rejected_credentials(self) -> None:
         flow, client_patch = _user_flow(
@@ -200,7 +216,7 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["errors"], {"base": "device_not_found"})
 
     async def test_user_step_does_not_block_on_unverifiable_login(self) -> None:
-        # e.g. a beta client whose redirect URI can only be changed in Options.
+        # e.g. the cloud is unreachable or answers with an unexpected error.
         get_device_status = AsyncMock()
         flow, client_patch = _user_flow(
             ensure_token=AsyncMock(side_effect=CameApiError("auth-code failed: 400 invalid_request")),

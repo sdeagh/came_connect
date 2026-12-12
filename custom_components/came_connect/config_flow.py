@@ -54,6 +54,7 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
         vol.Required(CONF_USERNAME): str,
         vol.Required(CONF_PASSWORD): str,
         vol.Required(CONF_DEVICE_ID): str,
+        vol.Optional(CONF_REDIRECT_URI, default=DEFAULT_REDIRECT_URI): str,
     }
 )
 
@@ -61,7 +62,7 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
-    async def _async_validate_input(self, data: dict[str, str]) -> str | None:
+    async def _async_validate_input(self, data: dict[str, str], redirect_uri: str) -> str | None:
         """Return an error key when the credentials or device id are wrong."""
         client = CameConnectClient(
             async_get_clientsession(self.hass),
@@ -69,16 +70,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data[CONF_CLIENT_SECRET],
             data[CONF_USERNAME],
             data[CONF_PASSWORD],
-            DEFAULT_REDIRECT_URI,
+            redirect_uri,
         )
         try:
             await client.ensure_token()
         except CameAuthError:
             return "invalid_auth"
         except Exception:
-            # Not proof of bad input: a client registered on the beta redirect
-            # URI fails here until the URI is changed in Options, and the
-            # cloud may simply be unreachable. Let setup retry as before.
+            # Not proof of bad input: the cloud may simply be unreachable.
+            # Let setup retry as before.
             _LOGGER.debug("Login could not be validated during setup", exc_info=True)
             return None
 
@@ -103,9 +103,18 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             # the same unique ids and a second websocket.
             self._async_abort_entries_match({CONF_DEVICE_ID: data[CONF_DEVICE_ID]})
 
-            error = await self._async_validate_input(data)
+            # The redirect URI must match the one the OAuth client is
+            # registered with, so it has to be settable before the first login.
+            redirect_uri = (
+                str(user_input.get(CONF_REDIRECT_URI) or "").strip() or DEFAULT_REDIRECT_URI
+            )
+            error = await self._async_validate_input(data, redirect_uri)
             if error is None:
-                return self.async_create_entry(title="CAME Connect", data=data)
+                return self.async_create_entry(
+                    title="CAME Connect",
+                    data=data,
+                    options={CONF_REDIRECT_URI: redirect_uri},
+                )
             errors["base"] = error
 
         return self.async_show_form(

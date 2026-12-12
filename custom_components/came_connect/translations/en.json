@@ -9,12 +9,16 @@
           "client_secret": "Client Secret",
           "username": "Username (email)",
           "password": "Password",
-          "device_id": "Device ID"
+          "device_id": "Device ID",
+          "redirect_uri": "Redirect URI"
+        },
+        "data_description": {
+          "redirect_uri": "Must match the web address you captured the Client ID and Secret from, followed by /role. Keep the default unless login is rejected."
         }
       }
     },
     "error": {
-      "invalid_auth": "CAME Connect rejected these credentials. Check the Client ID, Client Secret, username and password.",
+      "invalid_auth": "CAME Connect rejected the login. Check the Client ID, Client Secret, username and password, and that the Redirect URI matches the site you captured them from.",
       "device_not_found": "Login worked, but this device could not be read. Check the Device ID."
     },
     "abort": {
