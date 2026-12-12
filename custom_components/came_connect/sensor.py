@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
+from .hub import status_data
 from .const import (
     DOMAIN,
     PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED,
@@ -46,9 +47,7 @@ class _BaseSensor(CoordinatorEntity, SensorEntity):
         )
 
     def _raw(self) -> list[int]:
-        data = self.coordinator.data or {}
-        states = data.get("States") or []
-        return (states[2].get("Data") or []) if len(states) >= 3 else []
+        return status_data(self.coordinator.data)
 
     def _phase(self) -> Optional[int]:
         raw = self._raw()
