@@ -191,7 +191,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     try:
         metadata = await client.async_get_bpt_device_metadata(device_id, dict(entry.options))
     except Exception:
-        _LOGGER.debug("BPT metadata lookup failed during setup; using fallback device labels", exc_info=True)
+        _LOGGER.warning(
+            "BPT metadata lookup failed during setup; only the door button is created, "
+            "with fallback labels. Reload the integration to retry AUX discovery",
+            exc_info=True,
+        )
 
     entities: list[ButtonEntity] = [CameBptDoorButton(client, device_id, dict(entry.options), metadata)]
     if metadata:
