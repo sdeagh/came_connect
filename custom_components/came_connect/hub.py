@@ -11,6 +11,35 @@ _LOGGER = logging.getLogger(__name__)
 
 _VALID_PHASES = {PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED}
 
+# /devicestatus returns one entry per state in "States". The entry tagged with
+# this CommandId carries [phase, percent]. Its position differs between
+# boards (third on ZLX24SA, first on ZN7), so it is looked up by tag.
+STATUS_COMMAND_ID = 1
+# Position used when no entry carries the tag.
+_FALLBACK_STATUS_INDEX = 2
+
+
+def status_index(states: Any) -> Optional[int]:
+    """Return the index of the States entry holding [phase, percent]."""
+    if not isinstance(states, list):
+        return None
+    for index, state in enumerate(states):
+        if isinstance(state, dict) and state.get("CommandId") == STATUS_COMMAND_ID:
+            return index
+    if len(states) > _FALLBACK_STATUS_INDEX:
+        return _FALLBACK_STATUS_INDEX
+    return None
+
+
+def status_data(snapshot: Any) -> list:
+    """Return [phase, percent] from a /devicestatus-like snapshot, or []."""
+    states = snapshot.get("States") if isinstance(snapshot, dict) else None
+    index = status_index(states)
+    if index is None or not isinstance(states[index], dict):
+        return []
+    data = states[index].get("Data")
+    return data if isinstance(data, list) else []
+
 
 class CameEventHub:
     """Keeps a /devicestatus-like snapshot and applies WS updates to it."""
@@ -24,31 +53,35 @@ class CameEventHub:
 
     # --- helpers -------------------------------------------------------------
 
-    def _ensure_shape(self) -> None:
-        """Make sure States[2]['Data'] exists and is a 2-item list."""
+    def _status_entry(self) -> Dict[str, Any]:
+        """Return the States entry holding [phase, percent], creating it if needed."""
         states = self._snapshot.get("States")
-        if not isinstance(states, list) or len(states) < 3:
+        index = status_index(states)
+        if index is None:
             states = [{}, {}, {}]
-        if not isinstance(states[2], dict):
-            states[2] = {}
-        if not isinstance(states[2].get("Data"), list) or len(states[2]["Data"]) < 2:
-            states[2]["Data"] = [PHASE_CLOSED, 0]
+            index = _FALLBACK_STATUS_INDEX
+        if not isinstance(states[index], dict):
+            states[index] = {}
+        entry = states[index]
+        if not isinstance(entry.get("Data"), list) or len(entry["Data"]) < 2:
+            entry["Data"] = [PHASE_CLOSED, 0]
         self._snapshot["States"] = states
+        return entry
 
     # --- public API ----------------------------------------------------------
 
     def seed_from_devicestatus(self, js: Dict[str, Any]) -> None:
         """Initialize snapshot and internal phase/pos from initial REST payload."""
         self._snapshot = dict(js or {})
-        self._ensure_shape()
+        entry = self._status_entry()
         try:
-            data: List[int] = self._snapshot["States"][2].get("Data") or []
+            data: List[int] = entry.get("Data") or []
             self._phase = int(data[0]) if len(data) > 0 else PHASE_CLOSED
             self._pos   = int(data[1]) if len(data) > 1 else 0
         except Exception:
             _LOGGER.debug("Hub seed: bad payload, falling back to defaults", exc_info=True)
             self._phase, self._pos = PHASE_CLOSED, 0
-            self._snapshot["States"][2]["Data"] = [self._phase, self._pos]
+            entry["Data"] = [self._phase, self._pos]
 
     def apply_event(self, phase: Optional[int], percent: Optional[int]) -> Optional[Dict[str, Any]]:
         """
@@ -75,8 +108,7 @@ class CameEventHub:
                 pass
 
 
-        self._ensure_shape()
-        self._snapshot["States"][2]["Data"] = [self._phase, (self._pos if self._pos is not None else 0)]
+        self._status_entry()["Data"] = [self._phase, (self._pos if self._pos is not None else 0)]
 
         try:
             self._snapshot["LastSeen"] = dt_util.utcnow().isoformat()
