@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import logging
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -92,13 +93,33 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         # Push to entities (no await)
         coordinator.async_set_updated_data(new_snapshot)
 
+    async def _on_ws_reconnect():
+        """Resync from REST: events sent during the outage are not replayed."""
+        try:
+            status = await client.get_device_status(device_id)
+        except Exception:
+            # Keep the last known state; the next WS event will correct it.
+            _LOGGER.warning("Status resync after WS reconnect failed", exc_info=True)
+            return
+        hub.seed_from_devicestatus(status)
+        coordinator.async_set_updated_data(status)
+
     ws_client = CameWebsocketClient(
         session=session,
         ws_url=ws_url,
         token_getter=client.ensure_token,
         on_event=_on_ws_event,
+        on_reconnect=_on_ws_reconnect,
+        on_auth_rejected=client.invalidate_token,
     )
     await ws_client.start()
+
+    async def _stop_ws_on_shutdown(_event: Event) -> None:
+        # Entries are not unloaded on shutdown; without this the websocket is
+        # torn down with the shared session and reports it as a lost connection.
+        await ws_client.stop()
+
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop_ws_on_shutdown))
 
     # Stash shared objects
     hass.data.setdefault(DOMAIN, {})
@@ -113,7 +134,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     # Reload the entry automatically on options change
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:
+        # Home Assistant does not call async_unload_entry for a failed setup,
+        # so stop the websocket task and drop our data here.
+        await ws_client.stop()
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+        if not hass.data[DOMAIN]:
+            hass.data.pop(DOMAIN, None)
+        raise
     return True
 
 
