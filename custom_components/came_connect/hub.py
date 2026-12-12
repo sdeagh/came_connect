@@ -12,6 +12,29 @@ _LOGGER = logging.getLogger(__name__)
 _VALID_PHASES = {PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED}
 
 
+def last_error_code(snapshot: Any) -> Optional[int]:
+    """Return the last non-zero error/response code across the state entries.
+
+    Returns 0 when the device reports codes and all of them are zero, and
+    None when no entry carries a code at all (nothing is known yet).
+    """
+    states = snapshot.get("States") if isinstance(snapshot, dict) else None
+    if not isinstance(states, list):
+        return None
+    result: Optional[int] = None
+    for state in states:
+        if not isinstance(state, dict):
+            continue
+        for key in ("ErrorCode", "ResponseCode"):
+            value = state.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                if value != 0:
+                    result = value
+                elif result is None:
+                    result = 0
+    return result
+
+
 class CameEventHub:
     """Keeps a /devicestatus-like snapshot and applies WS updates to it."""
 

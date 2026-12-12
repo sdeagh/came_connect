@@ -345,7 +345,7 @@ For more detail, see [docs/user/bpt-door-setup.md].
 - **Gate Phase** (`sensor.gate_phase`) — human-readable phase (Open/Closed/Opening/Closing/Stopped).
 - **Gate Position** (`sensor.gate_position`) — position in %, state class _measurement_.
 - **Gate Hub Last Seen** (`sensor.gate_hub_last_seen`) — timestamp of the last update received.
-- **Gate Error** (`sensor.gate_error`) — last non-zero error/response code (if exposed).
+- **Gate Error** (`sensor.gate_error`) — last non-zero error/response code, or `None` when the gate reports no error.
 
 ### Binary Sensors
 
