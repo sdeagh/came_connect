@@ -1,6 +1,10 @@
 {
   "domain": "came_connect",
   "name": "CAME Connect",
+  "categories": [
+    "security_safety.locks_access",
+    "security_safety.doorbells_intercoms"
+  ],
   "codeowners": ["@sdeagh"],
   "config_flow": true,
   "documentation": "https://github.com/sdeagh/came_connect",
