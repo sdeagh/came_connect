@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import logging
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -112,6 +113,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         on_auth_rejected=client.invalidate_token,
     )
     await ws_client.start()
+
+    async def _stop_ws_on_shutdown(_event: Event) -> None:
+        # Entries are not unloaded on shutdown; without this the websocket is
+        # torn down with the shared session and reports it as a lost connection.
+        await ws_client.stop()
+
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop_ws_on_shutdown))
 
     # Stash shared objects
     hass.data.setdefault(DOMAIN, {})

@@ -1360,6 +1360,7 @@ class CameWebsocketClient:
         can resync state that changed while the socket was down
       - Calls `on_auth_rejected` when the server refuses the token, so the
         next attempt does not reuse it
+      - Ends quietly when its session is closed (Home Assistant shutdown)
     """
 
     def __init__(
@@ -1444,6 +1445,12 @@ class CameWebsocketClient:
                                 WS_LOGGER.warning("WS frame parse failed", exc_info=True)
                         elif msg.type == aiohttp.WSMsgType.ERROR:
                             break
+
+                    if self._session.closed:
+                        # The session is only closed when Home Assistant
+                        # shuts down; there is nothing to reconnect to.
+                        WS_LOGGER.debug("WS closed with its session; not reconnecting")
+                        break
 
                     # `async for` ends silently on a close frame, so say why
                     # here. A missed heartbeat shows up as a ServerTimeoutError

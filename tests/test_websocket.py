@@ -62,6 +62,7 @@ class WebsocketClientTests(unittest.IsolatedAsyncioTestCase):
     def _make_client(self, connect_results: list, **kwargs) -> tuple[CameWebsocketClient, MagicMock]:
         """Build a client whose session yields `connect_results` in order, then stops."""
         session = MagicMock()
+        session.closed = False
         client = CameWebsocketClient(
             session=session,
             ws_url="wss://example.invalid/events",
@@ -116,6 +117,17 @@ class WebsocketClientTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("close code 1006", logs.output[0])
         self.assertIn("No PONG received", logs.output[0])
+
+    async def test_closed_session_ends_the_loop_without_a_warning(self) -> None:
+        error = ConnectionResetError("Cannot write to closing transport")
+        message = SimpleNamespace(type=aiohttp.WSMsgType.ERROR, data=error)
+        client, session = self._make_client([_FakeWs([message], error=error), _FakeWs([])])
+        session.closed = True
+
+        with self.assertNoLogs(api_module.WS_LOGGER, level="WARNING"):
+            await self._run(client)
+
+        self.assertEqual(session.ws_connect.call_count, 1)
 
     async def test_resync_runs_on_reconnect_but_not_on_first_connect(self) -> None:
         on_reconnect = AsyncMock()
