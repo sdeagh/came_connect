@@ -5,11 +5,15 @@ import logging
 from homeassistant.util import dt as dt_util
 from .const import (
     PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED,
+    PHASE_PARTIAL_OPEN,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
-_VALID_PHASES = {PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED}
+_VALID_PHASES = {
+    PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED,
+    PHASE_PARTIAL_OPEN,
+}
 
 
 class CameEventHub:
@@ -57,6 +61,11 @@ class CameEventHub:
         """
         if phase is None or phase not in _VALID_PHASES:
             return None
+
+        # A negative percent means "not reported" (sent with the partial-open
+        # phase); keep the last known position instead of clamping it to 0.
+        if percent is not None and percent < 0:
+            percent = None
 
         # If the event doesn't include a percent, derive it for steady states.
         if percent is None:

@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
     DOMAIN, PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED,
+    PHASE_PARTIAL_OPEN,
 )
 
 class _BaseBS(CoordinatorEntity, BinarySensorEntity):
@@ -52,7 +53,7 @@ class CameMovingBinarySensor(_BaseBS):
         ph = self._phase()
         if ph in (PHASE_OPENING, PHASE_CLOSING):
             return True
-        if ph in (PHASE_OPEN, PHASE_CLOSED, PHASE_STOPPED):
+        if ph in (PHASE_OPEN, PHASE_CLOSED, PHASE_STOPPED, PHASE_PARTIAL_OPEN):
             return False
         # Unknown phase → unknown
         return None
