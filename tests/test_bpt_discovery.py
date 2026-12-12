@@ -46,6 +46,7 @@ _extract_bpt_sip_accounts = api_module._extract_bpt_sip_accounts
 _filter_bpt_sip_accounts = api_module._filter_bpt_sip_accounts
 _find_device_record = api_module._find_device_record
 _build_aux_xml = api_module._build_aux_xml
+_extract_aux_code = api_module._extract_aux_code
 
 from custom_components.came_connect.const import (
     CONF_BPT_SIP_HA1,
@@ -258,6 +259,19 @@ class BptDiscoveryTests(unittest.TestCase):
         metadata = _extract_bpt_device_metadata(SAMPLE_DEVICE)
         self.assertEqual(metadata.aux_features[0].icon, "light.png")
 
+    def test_aux_code_ignores_digits_in_user_alias(self) -> None:
+        self.assertEqual(
+            _extract_aux_code(feature_id=8, name="Aux", label="Garage 2"),
+            1,
+        )
+
+    def test_aux_code_uses_canonical_name_then_feature_id(self) -> None:
+        self.assertEqual(_extract_aux_code(feature_id=8, name="Aux 3", label="Gate"), 3)
+        self.assertEqual(_extract_aux_code(feature_id=9, name="AUX10", label=""), 10)
+        self.assertEqual(_extract_aux_code(feature_id=12, name="", label=""), 5)
+        with self.assertRaises(CameApiError):
+            _extract_aux_code(feature_id=99, name="Relay", label="Relay 4")
+
     def test_build_aux_xml_uses_aux_command_and_index(self) -> None:
         xml = _build_aux_xml(DUMMY_SRC_ADDR_TWO, DUMMY_PANEL_ADDR, 3)
         self.assertIn("<type>AUX_COMMAND</type>", xml)
@@ -378,6 +392,81 @@ class BptResolveConfigTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(preview.selected_slot.sip_user, DUMMY_SIP_USER_TWO)
         self.assertEqual(preview.metadata.device_name, DUMMY_DEVICE_NAME)
         self.assertEqual(preview.metadata.entry_panel_name, DUMMY_ENTRY_PANEL_NAME)
+
+    async def test_discovery_skips_site_that_fails_and_uses_next_one(self) -> None:
+        def _client():
+            client = api_module.CameConnectClient(
+                session=None,
+                client_id="client",
+                client_secret="secret",
+                username="user",
+                password="pass",
+                redirect_uri="https://app.cameconnect.net/role",
+            )
+            client.async_get_sip_accounts = AsyncMock(
+                return_value=[
+                    BptSipAccount(
+                        device_token=DUMMY_DEVICE_TOKEN,
+                        sip_user=DUMMY_SIP_USER_TWO,
+                        src_addr=DUMMY_SRC_ADDR_TWO,
+                        keycode=DUMMY_KEYCODE,
+                        sip_password=DUMMY_PASSWORD,
+                    )
+                ]
+            )
+            client.async_get_sites = AsyncMock(
+                return_value=[{"Id": "dummy-broken-site"}, {"Id": DUMMY_SITE_ID}]
+            )
+
+            async def _site_devices(site_id, device_token):
+                if site_id == "dummy-broken-site":
+                    raise CameApiError("device discovery failed for site dummy-broken-site: 403")
+                return [SAMPLE_DEVICE]
+
+            client.async_get_site_devices = AsyncMock(side_effect=_site_devices)
+            return client
+
+        config = await _client().async_resolve_bpt_door_config(
+            str(DUMMY_DEVICE_ID),
+            {CONF_BPT_SIP_PASSWORD: DUMMY_PASSWORD},
+        )
+        self.assertEqual(config.sip_user, DUMMY_SIP_USER_TWO)
+
+        preview = await _client().async_get_bpt_setup_preview(str(DUMMY_DEVICE_ID), {})
+        self.assertEqual(preview.metadata.device_name, DUMMY_DEVICE_NAME)
+
+    async def test_discovery_reports_site_error_when_device_is_not_found(self) -> None:
+        client = api_module.CameConnectClient(
+            session=None,
+            client_id="client",
+            client_secret="secret",
+            username="user",
+            password="pass",
+            redirect_uri="https://app.cameconnect.net/role",
+        )
+        client.async_get_sip_accounts = AsyncMock(
+            return_value=[
+                BptSipAccount(
+                    device_token=DUMMY_DEVICE_TOKEN,
+                    sip_user=DUMMY_SIP_USER_TWO,
+                    src_addr=DUMMY_SRC_ADDR_TWO,
+                    keycode=DUMMY_KEYCODE,
+                    sip_password=DUMMY_PASSWORD,
+                )
+            ]
+        )
+        client.async_get_sites = AsyncMock(return_value=[{"Id": "dummy-broken-site"}])
+        client.async_get_site_devices = AsyncMock(
+            side_effect=CameApiError("device discovery failed for site dummy-broken-site: 403")
+        )
+
+        with self.assertRaises(CameApiError) as ctx:
+            await client.async_resolve_bpt_door_config(
+                str(DUMMY_DEVICE_ID),
+                {CONF_BPT_SIP_PASSWORD: DUMMY_PASSWORD},
+            )
+
+        self.assertIn("dummy-broken-site", str(ctx.exception))
 
     async def test_resolve_config_raises_when_sip_user_is_unknown(self) -> None:
         client = api_module.CameConnectClient(

@@ -241,12 +241,13 @@ def _extract_aux_code(
     name: str,
     label: str,
 ) -> int:
-    for candidate in (name, label):
-        match = re.search(r"(\d+)$", candidate.strip())
-        if match:
-            parsed = int(match.group(1))
-            if parsed > 0:
-                return parsed
+    # Only the canonical feature name ("Aux 3") is trusted. The alias is free
+    # text chosen by the user: "Garage 2" on AUX 1 must not select relay 2.
+    match = re.fullmatch(r"aux\D*(\d+)", name.strip(), re.IGNORECASE)
+    if match:
+        parsed = int(match.group(1))
+        if parsed > 0:
+            return parsed
 
     if feature_id in ENTRY_PANEL_AUX_FEATURE_IDS:
         return feature_id - ENTRY_PANEL_AUX_FEATURE_IDS[0] + 1
@@ -906,7 +907,12 @@ class CameConnectClient:
                     site_id = site.get("Id") or site.get("SiteId")
                     if site_id is None:
                         continue
-                    devices = await self.async_get_site_devices(site_id, candidate_token)
+                    try:
+                        devices = await self.async_get_site_devices(site_id, candidate_token)
+                    except CameApiError as err:
+                        # One unreadable site must not hide the device in another.
+                        last_error = err
+                        continue
                     device = _find_device_record(devices, device_id)
                     if device is None:
                         continue
@@ -1005,7 +1011,12 @@ class CameConnectClient:
                     site_id = site.get("Id") or site.get("SiteId")
                     if site_id is None:
                         continue
-                    devices = await self.async_get_site_devices(site_id, candidate_token)
+                    try:
+                        devices = await self.async_get_site_devices(site_id, candidate_token)
+                    except CameApiError as err:
+                        # One unreadable site must not hide the device in another.
+                        last_error = err
+                        continue
                     device = _find_device_record(devices, device_id)
                     if device is None:
                         continue
