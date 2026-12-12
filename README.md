@@ -31,7 +31,8 @@
 - **Client ID** and **Client Secret** (see “How to obtain…” below)
 - A valid **CAME Connect** account (username/password)
 - Your **Device ID**
-  - Found at the end of the URL after selecting your site and device in the CAME Connect web app, e.g. https://app.cameconnect.net/home/devices/XXXXXX (typically 6 digits)
+  - Found at the end of the URL after selecting your site and device in the CAME Connect web app, e.g. https://www.cameconnect.net/home/devices/XXXXXX (typically 6 digits)
+  - Use the ID of the **gate** (the automation), not the ID of the gateway it is connected through
 - A compatible **CAME** controller that works with CAME Connect
   - ⚠️ confirmed on **ZLX24SA board** (other models untested)
 
@@ -83,12 +84,14 @@ No YAML configuration is supported.
 CAME does not provide a public developer portal. Instead, we reuse the same OAuth
 client credentials that the web app uses. You can extract them yourself:
 
-1. Open [https://app.cameconnect.net](https://app.cameconnect.net) in a desktop browser but **don't** log in yet.
+1. Open [https://www.cameconnect.net](https://www.cameconnect.net) in a desktop browser but **don't** log in yet.
 2. Open your browser’s **Developer Tools → Network** tab.
 3. **Log in** to the web application
-4. Look for a request to an endpoint like:
+4. Look for a `POST` request to an endpoint like:
 
-`https://auth.cameconnect.net/oauth/token`
+`https://app.cameconnect.net/api/oauth/mfa/token`
+
+(the `.../api/oauth/mfa/auth-code` request just before it carries the same header)
 
 5. Select that request and look at the **Request Headers**.
 6. Find the header:
@@ -112,8 +115,11 @@ Authorization: Basic <long-base64-string>
 
 Your OAuth client is registered to **exactly one** Redirect **URI**. Use the one that matches where you captured the Client ID/Secret:
 
-- **Default (most users):** `https://app.cameconnect.net/role`
+- **Captured on `www.cameconnect.net` (the current web app):** `https://www.cameconnect.net/role`
+- **Default (captured on `app.cameconnect.net`):** `https://app.cameconnect.net/role`
 - **Beta (only if your client lives on beta):** `https://beta.cameconnect.net/role`
+
+The integration starts with the default. If you captured your credentials on `www.cameconnect.net`, change it to the first value.
 
 You can change this anytime in **Options → Redirect URI** (no reinstall; the integration reloads itself).
 
@@ -420,7 +426,7 @@ automation:
 ### Redirect URI mismatch (400 invalid_request)
 
 Your OAuth client is registered to a different URL.
-**Fix:** In **Options** set **Redirect URI** to the correct value (typically `https://app.cameconnect.net/role`; use `https://beta.cameconnect.net/role` only if your client is registered on beta).
+**Fix:** In **Options** set **Redirect URI** to the correct value (`https://www.cameconnect.net/role` if you captured your credentials on `www.cameconnect.net`, otherwise typically `https://app.cameconnect.net/role`; use `https://beta.cameconnect.net/role` only if your client is registered on beta).
 
 ### WebSocket won’t connect / shows 401
 
