@@ -77,6 +77,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     # Initial seed from REST so entities start with correct state
     await coordinator.async_config_entry_first_refresh()
 
+    # Commands differ between boards; ask the device which ones it has.
+    try:
+        commands = await client.async_get_commands(device_id)
+    except Exception:
+        _LOGGER.warning(
+            "Could not read the command list for device %s; using the default command ids",
+            device_id,
+            exc_info=True,
+        )
+        commands = {}
+    _LOGGER.debug("Commands for device %s: %s", device_id, commands)
+
     # --- WebSocket hub wiring ---
     hub = CameEventHub(device_id)
     hub.seed_from_devicestatus(coordinator.data or {})
@@ -106,6 +118,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         "client": client,
         "coordinator": coordinator,
         "device_id": device_id,
+        "commands": commands,
         "ws_client": ws_client,
         "hub": hub,
     }

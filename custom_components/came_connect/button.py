@@ -9,10 +9,58 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.util import dt as dt_util
 
-from .api import BptAuxFeature, BptDeviceMetadata, BptDoorConfig, CameConnectClient
+from .api import (
+    COMMAND_NAME_OPEN_CLOSE,
+    COMMAND_NAME_OPEN_PARTIAL,
+    COMMAND_NAME_SEQUENTIAL,
+    BptAuxFeature,
+    BptDeviceMetadata,
+    BptDoorConfig,
+    CameConnectClient,
+)
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+
+# Gate commands that have no cover equivalent: (command name, entity name,
+# slug, icon, enabled by default). Open/Close and Sequential are toggles for
+# a one-key remote; the cover does the same job, so they start disabled.
+GATE_COMMAND_BUTTONS = (
+    (COMMAND_NAME_OPEN_PARTIAL, "Partial Opening", "partial_opening", "mdi:gate-arrow-right", True),
+    (COMMAND_NAME_OPEN_CLOSE, "Open/Close", "open_close", "mdi:gate-open", False),
+    (COMMAND_NAME_SEQUENTIAL, "Sequential", "sequential", "mdi:debug-step-over", False),
+)
+
+
+class CameGateCommandButton(ButtonEntity):
+    """Sends one of the gate's own commands."""
+
+    def __init__(
+        self,
+        client: CameConnectClient,
+        device_id: str,
+        command_id: int,
+        name: str,
+        slug: str,
+        icon: str,
+        enabled_default: bool,
+    ) -> None:
+        self._client = client
+        self._device_id = str(device_id)
+        self._command_id = command_id
+        self._attr_name = name
+        self._attr_unique_id = f"came_gate_{slug}_{self._device_id}"
+        self._attr_icon = icon
+        self._attr_entity_registry_enabled_default = enabled_default
+        # Same identifiers as the cover and sensors, so it joins the gate device.
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, self._device_id)})
+
+    async def async_press(self) -> None:
+        try:
+            await self._client.send_command(self._device_id, self._command_id)
+        except Exception as err:
+            raise HomeAssistantError(f"{self._attr_name} failed: {err}") from err
 
 
 def _build_bpt_device_info(device_id: str, metadata: BptDeviceMetadata | None) -> DeviceInfo:
@@ -181,12 +229,22 @@ class CameBptAuxButton(_CameBptButtonBase):
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
-    if not BptDoorConfig.has_credentials(entry.options):
-        return
-
     data = hass.data[DOMAIN][entry.entry_id]
     client: CameConnectClient = data["client"]
     device_id = data["device_id"]
+
+    commands: dict[str, int] = data.get("commands") or {}
+    gate_buttons: list[ButtonEntity] = [
+        CameGateCommandButton(client, device_id, commands[command], name, slug, icon, enabled)
+        for command, name, slug, icon, enabled in GATE_COMMAND_BUTTONS
+        if command in commands
+    ]
+    if gate_buttons:
+        async_add_entities(gate_buttons)
+
+    if not BptDoorConfig.has_credentials(entry.options):
+        return
+
     metadata = None
     try:
         metadata = await client.async_get_bpt_device_metadata(device_id, dict(entry.options))

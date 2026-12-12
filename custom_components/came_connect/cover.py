@@ -18,7 +18,16 @@ from .const import (
     PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED,
 )
 
-from .api import CameConnectClient
+from .api import (
+    COMMAND_CLOSE,
+    COMMAND_NAME_CLOSE,
+    COMMAND_NAME_OPEN_TOTAL,
+    COMMAND_NAME_STOP,
+    COMMAND_OPEN,
+    COMMAND_STOP,
+    CameConnectClient,
+    resolve_command_id,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,10 +40,20 @@ class CameGateCover(CoordinatorEntity, CoverEntity):
         | CoverEntityFeature.STOP
     )
 
-    def __init__(self, coordinator, client: CameConnectClient, device_id: str):
+    def __init__(
+        self,
+        coordinator,
+        client: CameConnectClient,
+        device_id: str,
+        commands: dict[str, int] | None = None,
+    ):
         super().__init__(coordinator)
         self._client = client
         self._device_id = str(device_id)
+        commands = commands or {}
+        self._open_command = resolve_command_id(commands, COMMAND_OPEN, COMMAND_NAME_OPEN_TOTAL)
+        self._close_command = resolve_command_id(commands, COMMAND_CLOSE, COMMAND_NAME_CLOSE)
+        self._stop_command = resolve_command_id(commands, COMMAND_STOP, COMMAND_NAME_STOP)
         self._attr_unique_id = f"came_gate_{device_id}"
         self._last_pos: int | None = None
         self._phase: int | None = None
@@ -164,14 +183,14 @@ class CameGateCover(CoordinatorEntity, CoverEntity):
 
     # ---------- actions ----------
     async def async_open_cover(self, **kwargs):
-        await self._client.send_command(self._device_id, 2)
+        await self._client.send_command(self._device_id, self._open_command)
         
     async def async_close_cover(self, **kwargs):
-        await self._client.send_command(self._device_id, 5)
+        await self._client.send_command(self._device_id, self._close_command)
         
     async def async_stop_cover(self, **kwargs):
         # STOP = 129
-        await self._client.send_command(self._device_id, 129)
+        await self._client.send_command(self._device_id, self._stop_command)
         
     async def async_set_cover_position(self, **kwargs):
         # Not implemented; unknown cloud command
@@ -183,4 +202,4 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     client: CameConnectClient = data["client"]
     device_id = data["device_id"]
 
-    async_add_entities([CameGateCover(coordinator, client, device_id)])
+    async_add_entities([CameGateCover(coordinator, client, device_id, data.get("commands"))])
