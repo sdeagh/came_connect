@@ -54,6 +54,33 @@ class CameRateLimitError(Exception):
     """429 rate limit (we'll use this later)."""
 
 
+# Gate command ids used when the device does not list its commands.
+COMMAND_OPEN = 2
+COMMAND_CLOSE = 5
+COMMAND_STOP = 129
+
+# Names used by /automations/<id>/commands.
+COMMAND_NAME_OPEN_TOTAL = "opentotal"
+COMMAND_NAME_OPEN_PARTIAL = "openpartial"
+COMMAND_NAME_CLOSE = "close"
+COMMAND_NAME_OPEN_CLOSE = "openclose"
+COMMAND_NAME_SEQUENTIAL = "sequential"
+COMMAND_NAME_STOP = "stop"
+
+
+def resolve_command_id(commands: Mapping[str, int], default_id: int, name: str) -> int:
+    """Pick the command id to send for an action.
+
+    `commands` maps the names the device lists to their ids. The default id
+    is kept whenever the device lists it (or lists nothing), so boards that
+    worked before behave the same. Otherwise the command is chosen by name:
+    a ZN7 board, for example, has no id 2 and opens with "opentotal" (3).
+    """
+    if not commands or default_id in commands.values():
+        return default_id
+    return commands.get(name, default_id)
+
+
 MOBILE_APP_FEATURE_ID = 4
 OPEN_DOOR_FEATURE_ID = 2
 ENTRY_PANEL_AUX_FEATURE_IDS = tuple(range(8, 18))
@@ -764,6 +791,26 @@ class CameConnectClient:
         if not arr:
             raise RuntimeError("No Data from devicestatus")
         return arr[0]
+
+    async def async_get_commands(self, device_id: int | str) -> dict[str, int]:
+        """Return the commands the device supports, as {name: id}."""
+        status, js = await self._request(
+            "GET",
+            f"{API_BASE}/automations/{device_id}/commands",
+            params={"language": "en-US"},
+        )
+        if status != 200 or not isinstance(js, dict):
+            raise CameApiError(f"command discovery failed: {status} {js}")
+        data = js.get("Data")
+        items = data.get("Commands") if isinstance(data, dict) else None
+        commands: dict[str, int] = {}
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            name, command_id = item.get("Name"), item.get("Id")
+            if isinstance(name, str) and name and isinstance(command_id, int):
+                commands[name.strip().lower()] = command_id
+        return commands
 
     async def send_command(self, device_id: int | str, command_id: int) -> Any:
         status, js = await self._request("POST", f"{API_BASE}/automations/{device_id}/commands/{command_id}", json={})

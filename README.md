@@ -335,6 +335,9 @@ For more detail, see [docs/user/bpt-door-setup.md].
 
 ### Button
 
+- **Partial Opening** (`button.gate_partial_opening`) — sends the gate's partial (pedestrian) opening command.
+- **Open/Close** and **Sequential** — the gate's single-key toggle commands. Disabled by default; the cover covers the same use.
+  These three buttons are only created when the gate lists the command.
 - **Open Door** (`button.open_door`) — sends the BPT/X1 cloud SIP open-door command.
   _Attributes:_ `last_run`, `last_register_status`, `last_message_status`, `last_error`, SIP addressing fields.
 - **AUX buttons** — one button per discovered BPT/X1 AUX feature on the intercom device.
