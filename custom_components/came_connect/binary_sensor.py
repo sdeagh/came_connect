@@ -1,18 +1,24 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from homeassistant.components.binary_sensor import (
-    BinarySensorEntity,
     BinarySensorDeviceClass,
+    BinarySensorEntity,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
-    DOMAIN, PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED,
+    DOMAIN,
+    PHASE_CLOSED,
+    PHASE_CLOSING,
+    PHASE_OPEN,
+    PHASE_OPENING,
+    PHASE_STOPPED,
 )
+
 
 class _BaseBS(CoordinatorEntity, BinarySensorEntity):
     def __init__(self, coordinator, device_id: str, name: str, slug: str):
@@ -26,7 +32,7 @@ class _BaseBS(CoordinatorEntity, BinarySensorEntity):
         states = data.get("States") or []
         return (states[2].get("Data") or []) if len(states) >= 3 else []
 
-    def _phase(self) -> Optional[int]:
+    def _phase(self) -> int | None:
         raw = self._raw()
         if len(raw) >= 1:
             try:
@@ -37,7 +43,12 @@ class _BaseBS(CoordinatorEntity, BinarySensorEntity):
 
     @property
     def device_info(self) -> dict[str, Any]:
-        return {"identifiers": {(DOMAIN, self._device_id)}, "name": "Gate", "manufacturer": "CAME", "model": "CAME Connect"}
+        return {
+            "identifiers": {(DOMAIN, self._device_id)},
+            "name": "Gate",
+            "manufacturer": "CAME",
+            "model": "CAME Connect",
+        }
 
 
 class CameMovingBinarySensor(_BaseBS):
@@ -60,7 +71,13 @@ class CameMovingBinarySensor(_BaseBS):
     @property
     def extra_state_attributes(self) -> dict:
         ph = self._phase()
-        direction = "opening" if ph == PHASE_OPENING else "closing" if ph == PHASE_CLOSING else None
+        direction = (
+            "opening"
+            if ph == PHASE_OPENING
+            else "closing"
+            if ph == PHASE_CLOSING
+            else None
+        )
         return {"phase": ph, "direction": direction, "raw_data": self._raw()}
 
 
@@ -77,7 +94,9 @@ class CameHubOnlineBinarySensor(_BaseBS):
         return bool(val) if val is not None else None
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities):
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities
+):
     data = hass.data[DOMAIN][entry.entry_id]
     coordinator = data["coordinator"]
     device_id = data["device_id"]

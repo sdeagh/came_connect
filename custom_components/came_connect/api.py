@@ -1,24 +1,24 @@
 from __future__ import annotations
 
-import base64
-import hashlib
-import secrets
-import string
-import time
 import asyncio
+import base64
+import contextlib
+import hashlib
+import json
+import logging
+import re
+import secrets
 import socket
 import ssl
-import aiohttp
-import logging
-import json
-import contextlib
-import re
+import string
+import time
 import uuid
-
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlencode
 
-from typing import Any, Dict, Optional, Callable, Awaitable, Mapping
+import aiohttp
 
 from .const import (
     API_BASE,
@@ -42,13 +42,16 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
-WS_LOGGER = logging.getLogger(__name__ + ".ws")  
+WS_LOGGER = logging.getLogger(__name__ + ".ws")
+
 
 class CameAuthError(Exception):
     """Authentication/authorization failure (bad creds or rejected token)."""
 
+
 class CameApiError(Exception):
     """Non-auth API failure (bad request/server error/etc.)."""
+
 
 class CameRateLimitError(Exception):
     """429 rate limit (we'll use this later)."""
@@ -133,23 +136,35 @@ class BptDoorConfig:
         cls,
         data: Mapping[str, Any],
         discovery: BptDiscovery | None = None,
-    ) -> "BptDoorConfig | None":
+    ) -> BptDoorConfig | None:
         def _clean(key: str, default: str = "") -> str:
             value = data.get(key, default)
             return value.strip() if isinstance(value, str) else default
 
         keycode = _clean(CONF_BPT_KEYCODE) or (discovery.keycode if discovery else "")
-        sip_user = _clean(CONF_BPT_SIP_USER) or (discovery.sip_user if discovery else "")
+        sip_user = _clean(CONF_BPT_SIP_USER) or (
+            discovery.sip_user if discovery else ""
+        )
         sip_password = _clean(CONF_BPT_SIP_PASSWORD)
         sip_ha1 = _clean(CONF_BPT_SIP_HA1)
-        src_addr = _clean(CONF_BPT_SRC_ADDR) or (discovery.src_addr if discovery else "")
-        subject_label = _clean(CONF_BPT_SUBJECT_LABEL) or (discovery.subject_label if discovery else "")
-        device_token = _clean(CONF_BPT_DEVICE_TOKEN) or (discovery.device_token if discovery else "")
+        src_addr = _clean(CONF_BPT_SRC_ADDR) or (
+            discovery.src_addr if discovery else ""
+        )
+        subject_label = _clean(CONF_BPT_SUBJECT_LABEL) or (
+            discovery.subject_label if discovery else ""
+        )
+        device_token = _clean(CONF_BPT_DEVICE_TOKEN) or (
+            discovery.device_token if discovery else ""
+        )
         target_user = _clean(CONF_BPT_TARGET_USER) or (
-            discovery.target_user if discovery and discovery.target_user else DEFAULT_BPT_TARGET_USER
+            discovery.target_user
+            if discovery and discovery.target_user
+            else DEFAULT_BPT_TARGET_USER
         )
         panel_addr = _clean(CONF_BPT_PANEL_ADDR) or (
-            discovery.panel_addr if discovery and discovery.panel_addr else DEFAULT_BPT_PANEL_ADDR
+            discovery.panel_addr
+            if discovery and discovery.panel_addr
+            else DEFAULT_BPT_PANEL_ADDR
         )
 
         if not all([keycode, sip_user, src_addr, subject_label, device_token]):
@@ -251,13 +266,20 @@ def _extract_aux_code(
     if feature_id in ENTRY_PANEL_AUX_FEATURE_IDS:
         return feature_id - ENTRY_PANEL_AUX_FEATURE_IDS[0] + 1
 
-    raise CameApiError(f"Unable to determine AUX code for feature {feature_id} ({name or label})")
+    raise CameApiError(
+        f"Unable to determine AUX code for feature {feature_id} ({name or label})"
+    )
 
 
-def _find_device_record(devices_payload: Any, device_id: int | str) -> dict[str, Any] | None:
+def _find_device_record(
+    devices_payload: Any, device_id: int | str
+) -> dict[str, Any] | None:
     wanted = str(device_id)
     for device in _coerce_list(devices_payload):
-        if str(device.get("DeviceId", "")) == wanted or str(device.get("Id", "")) == wanted:
+        if (
+            str(device.get("DeviceId", "")) == wanted
+            or str(device.get("Id", "")) == wanted
+        ):
             return device
     return None
 
@@ -325,7 +347,10 @@ def _extract_bpt_mobile_slots(device: Mapping[str, Any]) -> list[BptMobileSlot]:
         if not isinstance(features, list):
             continue
         for feature in features:
-            if not isinstance(feature, dict) or feature.get("FeatureId") != MOBILE_APP_FEATURE_ID:
+            if (
+                not isinstance(feature, dict)
+                or feature.get("FeatureId") != MOBILE_APP_FEATURE_ID
+            ):
                 continue
             settings = _settings_map(feature.get("Settings"))
             sip_user = settings.get(SETTING_SIP_USER, "").strip()
@@ -337,7 +362,9 @@ def _extract_bpt_mobile_slots(device: Mapping[str, Any]) -> list[BptMobileSlot]:
                 BptMobileSlot(
                     sip_user=sip_user,
                     src_addr=src_addr,
-                    subject_label=str(feature.get("AliasName") or feature.get("Name") or sip_user).strip(),
+                    subject_label=str(
+                        feature.get("AliasName") or feature.get("Name") or sip_user
+                    ).strip(),
                 )
             )
     return mobile_slots
@@ -353,21 +380,38 @@ def _select_bpt_mobile_slot(
 ) -> BptMobileSlot | None:
     selected = None
     if preferred_sip_user:
-        selected = next((item for item in mobile_slots if item.sip_user == preferred_sip_user), None)
+        selected = next(
+            (item for item in mobile_slots if item.sip_user == preferred_sip_user), None
+        )
         if selected is None:
-            raise CameApiError(f"BPT SIP user {preferred_sip_user} was not found in device metadata")
+            raise CameApiError(
+                f"BPT SIP user {preferred_sip_user} was not found in device metadata"
+            )
         return selected
 
     if preferred_src_addr:
-        selected = next((item for item in mobile_slots if item.src_addr == preferred_src_addr), None)
+        selected = next(
+            (item for item in mobile_slots if item.src_addr == preferred_src_addr), None
+        )
         if selected is None:
-            raise CameApiError(f"BPT source address {preferred_src_addr} was not found in device metadata")
+            raise CameApiError(
+                f"BPT source address {preferred_src_addr} was not found in device metadata"
+            )
         return selected
 
     if preferred_subject_label:
-        selected = next((item for item in mobile_slots if item.subject_label == preferred_subject_label), None)
+        selected = next(
+            (
+                item
+                for item in mobile_slots
+                if item.subject_label == preferred_subject_label
+            ),
+            None,
+        )
         if selected is None:
-            raise CameApiError(f"BPT subject label {preferred_subject_label} was not found in device metadata")
+            raise CameApiError(
+                f"BPT subject label {preferred_subject_label} was not found in device metadata"
+            )
         return selected
 
     if len(mobile_slots) == 1:
@@ -470,9 +514,13 @@ def _filter_bpt_sip_accounts(
     preferred_src_addr: str = "",
 ) -> list[BptSipAccount]:
     if preferred_sip_user:
-        matches = [account for account in accounts if account.sip_user == preferred_sip_user]
+        matches = [
+            account for account in accounts if account.sip_user == preferred_sip_user
+        ]
         if not matches:
-            choices = ", ".join(sorted({account.sip_user for account in accounts})) or "none"
+            choices = (
+                ", ".join(sorted({account.sip_user for account in accounts})) or "none"
+            )
             raise CameApiError(
                 f"BPT SIP user {preferred_sip_user} was not found in /sipaccounts. "
                 f"Available users: {choices}"
@@ -480,9 +528,13 @@ def _filter_bpt_sip_accounts(
         return matches
 
     if preferred_src_addr:
-        matches = [account for account in accounts if account.src_addr == preferred_src_addr]
+        matches = [
+            account for account in accounts if account.src_addr == preferred_src_addr
+        ]
         if not matches:
-            choices = ", ".join(sorted({account.src_addr for account in accounts})) or "none"
+            choices = (
+                ", ".join(sorted({account.src_addr for account in accounts})) or "none"
+            )
             raise CameApiError(
                 f"BPT source address {preferred_src_addr} was not found in /sipaccounts. "
                 f"Available addresses: {choices}"
@@ -615,8 +667,9 @@ def _build_digest_auth_header(
         parts.append(f'cnonce="{cnonce}"')
     return ", ".join(parts)
 
+
 def _basic_header(client_id: str, client_secret: str) -> dict[str, str]:
-    token = base64.b64encode(f"{client_id}:{client_secret}".encode("utf-8")).decode("utf-8")
+    token = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode("utf-8")
     return {"Authorization": f"Basic {token}", "Accept": "application/json"}
 
 
@@ -651,14 +704,14 @@ class CameConnectClient:
         self._username = username
         self._password = password
         self._redirect_uri = redirect_uri
-        self._access_token: Optional[str] = None
-        self._code_verifier: Optional[str] = None
+        self._access_token: str | None = None
+        self._code_verifier: str | None = None
         self._expires_at: float = 0.0  # monotonic deadline for the token
         self._lock = asyncio.Lock()
 
     # ---------- OAuth helpers ----------
     async def _fetch_auth_code(self) -> str:
-        
+
         code_verifier = _generate_code_verifier(64)
         code_challenge = _generate_code_challenge(code_verifier)
         params = {
@@ -677,15 +730,23 @@ class CameConnectClient:
             "password": self._password,
         }
         headers = _basic_header(self._client_id, self._client_secret)
-        async with self._session.post(f"{API_BASE}/oauth/auth-code", params=params, data=data, headers=headers, timeout=20) as resp:
-            
+        async with self._session.post(
+            f"{API_BASE}/oauth/auth-code",
+            params=params,
+            data=data,
+            headers=headers,
+            timeout=20,
+        ) as resp:
             js = await resp.json(content_type=None)
             # Treat common auth failures as auth errors (CAME sometimes uses 400)
             if resp.status == 401:
                 raise CameAuthError("Invalid CAME Connect credentials")
-            if resp.status == 400 and isinstance(js, dict) and js.get("error") in {
-                "invalid_grant", "invalid_client", "unauthorized_client"
-            }:
+            if (
+                resp.status == 400
+                and isinstance(js, dict)
+                and js.get("error")
+                in {"invalid_grant", "invalid_client", "unauthorized_client"}
+            ):
                 raise CameAuthError(f"Auth code rejected: {js}")
 
             if resp.status != 200 or "code" not in js:
@@ -703,15 +764,19 @@ class CameConnectClient:
         }
         headers = _basic_header(self._client_id, self._client_secret)
 
-        async with self._session.post(f"{API_BASE}/oauth/token", data=data, headers=headers, timeout=20) as resp:
-                        
+        async with self._session.post(
+            f"{API_BASE}/oauth/token", data=data, headers=headers, timeout=20
+        ) as resp:
             js = await resp.json(content_type=None)
             # Treat common auth failures as auth errors (CAME sometimes uses 400)
             if resp.status == 401:
                 raise CameAuthError("Token exchange rejected (401)")
-            if resp.status == 400 and isinstance(js, dict) and js.get("error") in {
-                "invalid_grant", "invalid_client", "unauthorized_client"
-            }:
+            if (
+                resp.status == 400
+                and isinstance(js, dict)
+                and js.get("error")
+                in {"invalid_grant", "invalid_client", "unauthorized_client"}
+            ):
                 raise CameAuthError(f"Token exchange rejected: {js}")
             if resp.status != 200 or "access_token" not in js:
                 raise CameApiError(f"token failed: {resp.status} {js}")
@@ -735,12 +800,24 @@ class CameConnectClient:
             return self._access_token  # type: ignore[return-value]
 
     # ---------- request helper with 401 retry ----------
-    async def _request(self, method: str, url: str, *, json: Any | None = None, params: dict | None = None) -> tuple[int, Any]:
+    async def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        json: Any | None = None,
+        params: dict | None = None,
+    ) -> tuple[int, Any]:
         await self.ensure_token()
-        headers = {"Authorization": f"Bearer {self._access_token}", "Accept": "application/json"}
+        headers = {
+            "Authorization": f"Bearer {self._access_token}",
+            "Accept": "application/json",
+        }
         # try once; on 401 refresh token and retry once
         for attempt in (1, 2):
-            async with self._session.request(method, url, headers=headers, json=json, params=params, timeout=20) as resp:
+            async with self._session.request(
+                method, url, headers=headers, json=json, params=params, timeout=20
+            ) as resp:
                 try:
                     js = await resp.json(content_type=None)
                 except Exception:
@@ -756,8 +833,10 @@ class CameConnectClient:
         return 500, {"error": "unknown"}
 
     # ---------- public API ----------
-    async def get_device_status(self, device_id: int | str) -> Dict[str, Any]:
-        status, js = await self._request("GET", f"{API_BASE}/devicestatus", params={"devices": f"[{device_id}]"})
+    async def get_device_status(self, device_id: int | str) -> dict[str, Any]:
+        status, js = await self._request(
+            "GET", f"{API_BASE}/devicestatus", params={"devices": f"[{device_id}]"}
+        )
         if status != 200:
             raise RuntimeError(f"devicestatus failed: {status} {js}")
         arr = js.get("Data") or js.get("data") or []
@@ -766,7 +845,9 @@ class CameConnectClient:
         return arr[0]
 
     async def send_command(self, device_id: int | str, command_id: int) -> Any:
-        status, js = await self._request("POST", f"{API_BASE}/automations/{device_id}/commands/{command_id}", json={})
+        status, js = await self._request(
+            "POST", f"{API_BASE}/automations/{device_id}/commands/{command_id}", json={}
+        )
         if status not in (200, 202):
             raise RuntimeError(f"command {command_id} failed: {status} {js}")
         return js
@@ -782,7 +863,9 @@ class CameConnectClient:
         result.update(xip_result)
         return result
 
-    async def async_open_bpt_aux(self, config: BptDoorConfig, aux_code: int) -> dict[str, Any]:
+    async def async_open_bpt_aux(
+        self, config: BptDoorConfig, aux_code: int
+    ) -> dict[str, Any]:
         xip_result = await self._async_bpt_xipregister(config)
         result = await asyncio.to_thread(
             self._send_bpt_xml_command,
@@ -835,7 +918,6 @@ class CameConnectClient:
                 f"or {CONF_BPT_SIP_HA1}."
             )
 
-        device_token = str(options.get(CONF_BPT_DEVICE_TOKEN, "")).strip()
         preferred_sip_user = str(options.get(CONF_BPT_SIP_USER, "")).strip()
         preferred_subject_label = str(options.get(CONF_BPT_SUBJECT_LABEL, "")).strip()
         preferred_src_addr = str(options.get(CONF_BPT_SRC_ADDR, "")).strip()
@@ -892,7 +974,9 @@ class CameConnectClient:
                 raise
             last_error = err
 
-        token_candidates.extend((account.device_token, account) for account in sip_accounts)
+        token_candidates.extend(
+            (account.device_token, account) for account in sip_accounts
+        )
 
         seen_tokens: set[str] = set()
         for candidate_token, sip_account in token_candidates:
@@ -906,16 +990,26 @@ class CameConnectClient:
                     site_id = site.get("Id") or site.get("SiteId")
                     if site_id is None:
                         continue
-                    devices = await self.async_get_site_devices(site_id, candidate_token)
+                    devices = await self.async_get_site_devices(
+                        site_id, candidate_token
+                    )
                     device = _find_device_record(devices, device_id)
                     if device is None:
                         continue
 
                     metadata = _extract_bpt_device_metadata(device)
                     metadata_slots = _extract_bpt_mobile_slots(device)
-                    accounts_for_token = [account for account in sip_accounts if account.device_token == candidate_token]
+                    accounts_for_token = [
+                        account
+                        for account in sip_accounts
+                        if account.device_token == candidate_token
+                    ]
 
-                    if manual_device_token and candidate_token == manual_device_token and sip_account is None:
+                    if (
+                        manual_device_token
+                        and candidate_token == manual_device_token
+                        and sip_account is None
+                    ):
                         valid_slots = metadata_slots
                         token_source = "manual_override"
                     else:
@@ -925,7 +1019,8 @@ class CameConnectClient:
                                 (
                                     slot
                                     for slot in metadata_slots
-                                    if slot.sip_user == account.sip_user or slot.src_addr == account.src_addr
+                                    if slot.sip_user == account.sip_user
+                                    or slot.src_addr == account.src_addr
                                 ),
                                 None,
                             )
@@ -958,7 +1053,9 @@ class CameConnectClient:
 
         if last_error:
             raise last_error
-        raise CameApiError(f"BPT device {device_id} was not found during setup preview discovery")
+        raise CameApiError(
+            f"BPT device {device_id} was not found during setup preview discovery"
+        )
 
     async def async_resolve_bpt_target(
         self,
@@ -988,12 +1085,18 @@ class CameConnectClient:
                 raise
             last_error = err
 
-        token_candidates.extend((account.device_token, account) for account in sip_accounts)
+        token_candidates.extend(
+            (account.device_token, account) for account in sip_accounts
+        )
 
         seen_candidates: set[tuple[str, str, str]] = set()
         for candidate_token, sip_account in token_candidates:
-            candidate_sip_user = preferred_sip_user or (sip_account.sip_user if sip_account else "")
-            candidate_src_addr = preferred_src_addr or (sip_account.src_addr if sip_account else "")
+            candidate_sip_user = preferred_sip_user or (
+                sip_account.sip_user if sip_account else ""
+            )
+            candidate_src_addr = preferred_src_addr or (
+                sip_account.src_addr if sip_account else ""
+            )
             candidate_key = (candidate_token, candidate_sip_user, candidate_src_addr)
             if not candidate_token or candidate_key in seen_candidates:
                 continue
@@ -1005,12 +1108,18 @@ class CameConnectClient:
                     site_id = site.get("Id") or site.get("SiteId")
                     if site_id is None:
                         continue
-                    devices = await self.async_get_site_devices(site_id, candidate_token)
+                    devices = await self.async_get_site_devices(
+                        site_id, candidate_token
+                    )
                     device = _find_device_record(devices, device_id)
                     if device is None:
                         continue
 
-                    if sip_account and sip_account.keycode and not device.get("Keycode"):
+                    if (
+                        sip_account
+                        and sip_account.keycode
+                        and not device.get("Keycode")
+                    ):
                         device = dict(device)
                         device["Keycode"] = sip_account.keycode
 
@@ -1064,14 +1173,18 @@ class CameConnectClient:
             raise CameApiError("No sites returned during BPT autodiscovery")
         return sites
 
-    async def async_get_site_devices(self, site_id: int | str, device_token: str) -> list[dict[str, Any]]:
+    async def async_get_site_devices(
+        self, site_id: int | str, device_token: str
+    ) -> list[dict[str, Any]]:
         status, js = await self._request(
             "GET",
             f"{API_BASE}/evo/v1/sites/{site_id}/devices",
             params={"dt": device_token},
         )
         if status != 200:
-            raise CameApiError(f"device discovery failed for site {site_id}: {status} {js}")
+            raise CameApiError(
+                f"device discovery failed for site {site_id}: {status} {js}"
+            )
         return _coerce_list(js)
 
     def _send_bpt_xml_command(
@@ -1110,15 +1223,17 @@ class CameConnectClient:
                     sip_user=config.sip_user,
                     auth_password=auth_password,
                     ha1_override=ha1_override,
-                    request_builder=lambda auth_header, cseq: self._build_register_request(
-                        config,
-                        local_ip=local_ip,
-                        local_port=local_port,
-                        call_id=register_call_id,
-                        tag=register_tag,
-                        branch=f"z9hG4bK{uuid.uuid4().hex[:8]}",
-                        cseq=cseq,
-                        auth_header=auth_header,
+                    request_builder=lambda auth_header, cseq: (
+                        self._build_register_request(
+                            config,
+                            local_ip=local_ip,
+                            local_port=local_port,
+                            call_id=register_call_id,
+                            tag=register_tag,
+                            branch=f"z9hG4bK{uuid.uuid4().hex[:8]}",
+                            cseq=cseq,
+                            auth_header=auth_header,
+                        )
                     ),
                 )
                 register_status = self._response_status_line(register_response)
@@ -1152,17 +1267,19 @@ class CameConnectClient:
                     sip_user=config.sip_user,
                     auth_password=auth_password,
                     ha1_override=ha1_override,
-                    request_builder=lambda auth_header, cseq: self._build_message_request(
-                        config,
-                        local_ip=local_ip,
-                        local_port=local_port,
-                        call_id=message_call_id,
-                        tag=message_tag,
-                        branch=f"z9hG4bK{uuid.uuid4().hex[:8]}",
-                        cseq=cseq,
-                        subject=subject,
-                        body=body,
-                        auth_header=auth_header,
+                    request_builder=lambda auth_header, cseq: (
+                        self._build_message_request(
+                            config,
+                            local_ip=local_ip,
+                            local_port=local_port,
+                            call_id=message_call_id,
+                            tag=message_tag,
+                            branch=f"z9hG4bK{uuid.uuid4().hex[:8]}",
+                            cseq=cseq,
+                            subject=subject,
+                            body=body,
+                            auth_header=auth_header,
+                        )
                     ),
                 )
                 message_status = self._response_status_line(message_response)
@@ -1193,7 +1310,9 @@ class CameConnectClient:
                         ctx.minimum_version = ssl.TLSVersion.TLSv1
             return ctx
 
-        raw = socket.create_connection((config.proxy_host, config.proxy_port), timeout=10)
+        raw = socket.create_connection(
+            (config.proxy_host, config.proxy_port), timeout=10
+        )
         try:
             return _build_context().wrap_socket(raw, server_hostname=config.proxy_host)
         except ssl.SSLError as err:
@@ -1204,8 +1323,12 @@ class CameConnectClient:
                 config.proxy_port,
                 err,
             )
-            raw = socket.create_connection((config.proxy_host, config.proxy_port), timeout=10)
-            return _build_context(legacy_compat=True).wrap_socket(raw, server_hostname=config.proxy_host)
+            raw = socket.create_connection(
+                (config.proxy_host, config.proxy_port), timeout=10
+            )
+            return _build_context(legacy_compat=True).wrap_socket(
+                raw, server_hostname=config.proxy_host
+            )
 
     @staticmethod
     def _recv_sip_response(sock: ssl.SSLSocket) -> str:
@@ -1225,7 +1348,7 @@ class CameConnectClient:
                 header_end = decoded.index("\r\n\r\n") + 4
                 if len(decoded) - header_end >= content_len:
                     break
-        except socket.timeout:
+        except TimeoutError:
             pass
         return data.decode(errors="replace")
 
@@ -1251,7 +1374,9 @@ class CameConnectClient:
 
         challenge_header = ""
         for line in response.split("\r\n"):
-            if line.lower().startswith("www-authenticate:") or line.lower().startswith("proxy-authenticate:"):
+            if line.lower().startswith("www-authenticate:") or line.lower().startswith(
+                "proxy-authenticate:"
+            ):
                 challenge_header = line
                 break
         if not challenge_header:
@@ -1338,7 +1463,6 @@ class CameConnectClient:
         return ("\r\n".join(lines) + "\r\n").encode()
 
 
-
 class CameWebsocketClient:
     """
     Minimal WS client:
@@ -1353,7 +1477,7 @@ class CameWebsocketClient:
         session: aiohttp.ClientSession,
         ws_url: str,
         token_getter: Callable[[], Awaitable[str]],
-        on_event: Callable[[int, Optional[int]], Awaitable[None]],
+        on_event: Callable[[int, int | None], Awaitable[None]],
     ):
         self._session = session
         self._ws_url = ws_url
@@ -1380,7 +1504,9 @@ class CameWebsocketClient:
         backoff = 1
         while not self._stop.is_set():
             try:
-                token = await self._token_getter()  # this should be the raw JWT (no "Bearer " prefix)
+                token = (
+                    await self._token_getter()
+                )  # this should be the raw JWT (no "Bearer " prefix)
 
                 # Build WS URL like the browser (note the language param)
                 url = self._ws_url
@@ -1412,7 +1538,9 @@ class CameWebsocketClient:
                                 if code is not None:
                                     await self._on_event(code, value)
                             except Exception:
-                                WS_LOGGER.warning("WS frame parse failed", exc_info=True)
+                                WS_LOGGER.warning(
+                                    "WS frame parse failed", exc_info=True
+                                )
                         elif msg.type in (
                             aiohttp.WSMsgType.CLOSE,
                             aiohttp.WSMsgType.CLOSED,
@@ -1430,10 +1558,8 @@ class CameWebsocketClient:
                 WS_LOGGER.exception("WS connect/run error")
 
             # simple backoff before reconnect
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._stop.wait(), timeout=backoff)
-            except asyncio.TimeoutError:
-                pass
             backoff = min(backoff * 2, 30)
 
     # --- frame parsing ---
@@ -1449,7 +1575,11 @@ class CameWebsocketClient:
             event_id = data.get("EventId")
 
             inner_raw = data.get("Data")  # JSON-as-string
-            inner = json.loads(inner_raw) if isinstance(inner_raw, str) else (inner_raw or {})
+            inner = (
+                json.loads(inner_raw)
+                if isinstance(inner_raw, str)
+                else (inner_raw or {})
+            )
             payload = inner.get("Payload")
 
             if event_id == 21 and isinstance(payload, list) and len(payload) >= 2:

@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-import unittest
 
-from _support import ROOT, ensure_custom_component_packages, install_homeassistant_stubs, load_module
+from _support import (
+    ROOT,
+    ensure_custom_component_packages,
+    install_homeassistant_stubs,
+    load_module,
+)
 
 ensure_custom_component_packages()
 install_homeassistant_stubs()
@@ -57,8 +62,16 @@ def _metadata() -> BptDeviceMetadata:
         unit_name=DUMMY_UNIT_NAME,
         open_door_label=DUMMY_OPEN_DOOR_LABEL,
         aux_features=(
-            BptAuxFeature(aux_code=1, feature_id=8, name="Aux 1", label=DUMMY_AUX_ONE_LABEL, icon="light.png"),
-            BptAuxFeature(aux_code=2, feature_id=9, name="Aux 2", label="Aux 2", icon="light.png"),
+            BptAuxFeature(
+                aux_code=1,
+                feature_id=8,
+                name="Aux 1",
+                label=DUMMY_AUX_ONE_LABEL,
+                icon="light.png",
+            ),
+            BptAuxFeature(
+                aux_code=2, feature_id=9, name="Aux 2", label="Aux 2", icon="light.png"
+            ),
         ),
         model="CAME BPT X1",
     )
@@ -80,7 +93,9 @@ def _config() -> BptDoorConfig:
 class BptButtonTests(unittest.IsolatedAsyncioTestCase):
     async def test_async_setup_entry_creates_door_and_aux_buttons(self) -> None:
         metadata = _metadata()
-        client = SimpleNamespace(async_get_bpt_device_metadata=AsyncMock(return_value=metadata))
+        client = SimpleNamespace(
+            async_get_bpt_device_metadata=AsyncMock(return_value=metadata)
+        )
         hass = SimpleNamespace(
             data={
                 DOMAIN: {
@@ -105,8 +120,14 @@ class BptButtonTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(added[1].name, DUMMY_AUX_ONE_LABEL)
         self.assertEqual(added[2].name, "Aux 2")
 
-    async def test_async_setup_entry_falls_back_to_only_door_button_on_metadata_error(self) -> None:
-        client = SimpleNamespace(async_get_bpt_device_metadata=AsyncMock(side_effect=RuntimeError("no metadata")))
+    async def test_async_setup_entry_falls_back_to_only_door_button_on_metadata_error(
+        self,
+    ) -> None:
+        client = SimpleNamespace(
+            async_get_bpt_device_metadata=AsyncMock(
+                side_effect=RuntimeError("no metadata")
+            )
+        )
         hass = SimpleNamespace(
             data={
                 DOMAIN: {
@@ -143,7 +164,9 @@ class BptButtonTests(unittest.IsolatedAsyncioTestCase):
                 }
             ),
         )
-        button = CameBptAuxButton(client, DUMMY_DEVICE_ID, {CONF_BPT_SIP_PASSWORD: "pw"}, feature, metadata)
+        button = CameBptAuxButton(
+            client, DUMMY_DEVICE_ID, {CONF_BPT_SIP_PASSWORD: "pw"}, feature, metadata
+        )
 
         await button.async_press()
 
@@ -162,7 +185,9 @@ class BptButtonTests(unittest.IsolatedAsyncioTestCase):
             async_resolve_bpt_door_config=AsyncMock(return_value=config),
             async_open_bpt_door=AsyncMock(side_effect=RuntimeError("boom")),
         )
-        button = CameBptDoorButton(client, DUMMY_DEVICE_ID, {CONF_BPT_SIP_PASSWORD: "pw"}, metadata)
+        button = CameBptDoorButton(
+            client, DUMMY_DEVICE_ID, {CONF_BPT_SIP_PASSWORD: "pw"}, metadata
+        )
 
         with self.assertRaises(HomeAssistantError) as ctx:
             await button.async_press()

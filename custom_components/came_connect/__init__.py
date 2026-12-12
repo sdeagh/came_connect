@@ -1,24 +1,33 @@
 from __future__ import annotations
 
 import logging
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import (
-    DOMAIN, PLATFORMS,
-    # creds & device
-    CONF_CLIENT_ID, CONF_CLIENT_SECRET, CONF_USERNAME, CONF_PASSWORD,
-    CONF_REDIRECT_URI, CONF_DEVICE_ID, DEFAULT_REDIRECT_URI,
-    # websocket options
-    CONF_WEBSOCKET_URL, DEFAULT_WEBSOCKET_URL,
-)
 from .api import CameConnectClient, CameWebsocketClient
+from .const import (
+    # creds & device
+    CONF_CLIENT_ID,
+    CONF_CLIENT_SECRET,
+    CONF_DEVICE_ID,
+    CONF_PASSWORD,
+    CONF_REDIRECT_URI,
+    CONF_USERNAME,
+    # websocket options
+    CONF_WEBSOCKET_URL,
+    DEFAULT_REDIRECT_URI,
+    DEFAULT_WEBSOCKET_URL,
+    DOMAIN,
+    PLATFORMS,
+)
 from .hub import CameEventHub
 
 COORD_LOGGER = logging.getLogger(f"{__name__}.coordinator")
 _LOGGER = logging.getLogger(__name__)
+
 
 async def async_setup(hass: HomeAssistant, config):
     return True
@@ -82,8 +91,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     hub.seed_from_devicestatus(coordinator.data or {})
 
     async def _on_ws_event(code: int, value: int | None):
-        """Apply WS event; push snapshot only if it represents a state change.
-        """
+        """Apply WS event; push snapshot only if it represents a state change."""
         new_snapshot = hub.apply_event(code, value)
         if new_snapshot is None:
             _LOGGER.debug("WS code=%s value=%r ignored (no state change)", code, value)
