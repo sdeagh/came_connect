@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from _support import (
     ROOT,
@@ -34,6 +34,11 @@ BptDeviceMetadata = api_module.BptDeviceMetadata
 BptMobileSlot = api_module.BptMobileSlot
 BptSetupPreview = api_module.BptSetupPreview
 CameConnectOptionsFlow = config_flow_module.CameConnectOptionsFlow
+ConfigFlow = config_flow_module.ConfigFlow
+CameApiError = api_module.CameApiError
+CameAuthError = api_module.CameAuthError
+CONF_BPT_DEVICE_TOKEN = const_module.CONF_BPT_DEVICE_TOKEN
+CONF_BPT_SIP_HA1 = const_module.CONF_BPT_SIP_HA1
 CONF_BPT_SIP_PASSWORD = const_module.CONF_BPT_SIP_PASSWORD
 CONF_BPT_SIP_USER = const_module.CONF_BPT_SIP_USER
 CONF_CLIENT_ID = const_module.CONF_CLIENT_ID
@@ -93,6 +98,32 @@ def _flow(options: dict[str, str] | None = None) -> CameConnectOptionsFlow:
     return flow
 
 
+def _schema_marker(schema, key: str):
+    for marker in schema.schema:
+        if getattr(marker, "schema", None) == key:
+            return marker
+    return None
+
+
+USER_INPUT = {
+    CONF_CLIENT_ID: "client",
+    CONF_CLIENT_SECRET: "secret",
+    CONF_USERNAME: "user",
+    CONF_PASSWORD: "pass",
+    CONF_DEVICE_ID: f" {DUMMY_DEVICE_ID} ",
+}
+
+
+def _user_flow(*, ensure_token=None, get_device_status=None):
+    """Return a user-step flow and a patcher for the client it validates with."""
+    flow = ConfigFlow()
+    flow.hass = object()
+    client = MagicMock()
+    client.ensure_token = ensure_token or AsyncMock(return_value="dummy-token")
+    client.get_device_status = get_device_status or AsyncMock(return_value={})
+    return flow, patch.object(config_flow_module, "CameConnectClient", return_value=client)
+
+
 def _schema_value(schema, key: str):
     for marker, value in schema.schema.items():
         if getattr(marker, "schema", None) == key:
@@ -136,6 +167,84 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result["type"], "form")
         self.assertEqual(result["errors"]["base"], "slot_required")
+
+    async def test_user_step_creates_entry_when_validation_passes(self) -> None:
+        flow, client_patch = _user_flow()
+
+        with client_patch:
+            result = await flow.async_step_user(dict(USER_INPUT))
+
+        self.assertEqual(result["type"], "create_entry")
+        self.assertEqual(result["data"][CONF_DEVICE_ID], DUMMY_DEVICE_ID)
+
+    async def test_user_step_reports_rejected_credentials(self) -> None:
+        flow, client_patch = _user_flow(
+            ensure_token=AsyncMock(side_effect=CameAuthError("Invalid CAME Connect credentials"))
+        )
+
+        with client_patch:
+            result = await flow.async_step_user(dict(USER_INPUT))
+
+        self.assertEqual(result["type"], "form")
+        self.assertEqual(result["errors"], {"base": "invalid_auth"})
+
+    async def test_user_step_reports_unreadable_device(self) -> None:
+        flow, client_patch = _user_flow(
+            get_device_status=AsyncMock(side_effect=RuntimeError("No Data from devicestatus"))
+        )
+
+        with client_patch:
+            result = await flow.async_step_user(dict(USER_INPUT))
+
+        self.assertEqual(result["type"], "form")
+        self.assertEqual(result["errors"], {"base": "device_not_found"})
+
+    async def test_user_step_does_not_block_on_unverifiable_login(self) -> None:
+        # e.g. a beta client whose redirect URI can only be changed in Options.
+        get_device_status = AsyncMock()
+        flow, client_patch = _user_flow(
+            ensure_token=AsyncMock(side_effect=CameApiError("auth-code failed: 400 invalid_request")),
+            get_device_status=get_device_status,
+        )
+
+        with client_patch:
+            result = await flow.async_step_user(dict(USER_INPUT))
+
+        self.assertEqual(result["type"], "create_entry")
+        get_device_status.assert_not_awaited()
+
+    async def test_user_step_checks_for_existing_entry_with_same_device(self) -> None:
+        flow, client_patch = _user_flow()
+        flow._async_abort_entries_match = MagicMock()
+
+        with client_patch:
+            await flow.async_step_user(dict(USER_INPUT))
+
+        flow._async_abort_entries_match.assert_called_once_with({CONF_DEVICE_ID: DUMMY_DEVICE_ID})
+
+    async def test_stored_bpt_values_are_suggested_not_defaulted(self) -> None:
+        flow = _flow({CONF_BPT_SIP_PASSWORD: DUMMY_PASSWORD, CONF_BPT_SIP_HA1: "dummy-ha1"})
+
+        bpt_schema = flow._build_bpt_schema(flow._current_options(), None)
+        advanced = await flow.async_step_bpt_advanced()
+
+        for schema, key, value in (
+            (bpt_schema, CONF_BPT_SIP_PASSWORD, DUMMY_PASSWORD),
+            (advanced["data_schema"], CONF_BPT_SIP_HA1, "dummy-ha1"),
+            (advanced["data_schema"], CONF_BPT_DEVICE_TOKEN, ""),
+        ):
+            marker = _schema_marker(schema, key)
+            self.assertEqual(marker.description, {"suggested_value": value})
+            self.assertIs(marker.default, config_flow_module.vol.UNDEFINED)
+
+    async def test_emptied_advanced_field_clears_the_stored_value(self) -> None:
+        flow = _flow({CONF_BPT_SIP_PASSWORD: DUMMY_PASSWORD, CONF_BPT_SIP_HA1: "dummy-ha1"})
+
+        # The frontend leaves an emptied optional field out of the submission.
+        result = await flow.async_step_bpt_advanced({})
+
+        self.assertEqual(result["data"][CONF_BPT_SIP_HA1], "")
+        self.assertEqual(result["data"][CONF_BPT_SIP_PASSWORD], DUMMY_PASSWORD)
 
     async def test_build_bpt_schema_uses_dropdown_for_multiple_slots(self) -> None:
         slot_one = BptMobileSlot(

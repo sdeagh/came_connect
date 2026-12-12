@@ -75,6 +75,12 @@ def install_homeassistant_stubs() -> None:
         def async_create_entry(self, *, title, data):
             return {"type": "create_entry", "title": title, "data": data}
 
+        def _async_abort_entries_match(self, match_dict=None):
+            return None
+
+        def add_suggested_values_to_schema(self, data_schema, suggested_values):
+            return data_schema
+
     class OptionsFlow:
         config_entry: ConfigEntry
 
@@ -201,10 +207,11 @@ def install_voluptuous_stub() -> None:
     sentinel = object()
 
     class Marker:
-        def __init__(self, schema, default=sentinel, required=False):
+        def __init__(self, schema, default=sentinel, required=False, description=None):
             self.schema = schema
             self.default = default
             self.required = required
+            self.description = description
 
         def __hash__(self):
             return hash((self.schema, self.default, self.required))
@@ -224,11 +231,11 @@ def install_voluptuous_stub() -> None:
         def __call__(self, value):
             return value
 
-    def Required(schema, default=sentinel):
-        return Marker(schema, default=default, required=True)
+    def Required(schema, default=sentinel, description=None):
+        return Marker(schema, default=default, required=True, description=description)
 
-    def Optional(schema, default=sentinel):
-        return Marker(schema, default=default, required=False)
+    def Optional(schema, default=sentinel, description=None):
+        return Marker(schema, default=default, required=False, description=description)
 
     voluptuous.Schema = Schema
     voluptuous.Required = Required

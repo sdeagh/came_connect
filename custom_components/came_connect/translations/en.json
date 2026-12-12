@@ -12,6 +12,13 @@
           "device_id": "Device ID"
         }
       }
+    },
+    "error": {
+      "invalid_auth": "CAME Connect rejected these credentials. Check the Client ID, Client Secret, username and password.",
+      "device_not_found": "Login worked, but this device could not be read. Check the Device ID."
+    },
+    "abort": {
+      "already_configured": "This device is already configured."
     }
   },
   "options": {

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry
@@ -31,6 +33,8 @@ from .const import (
     DOMAIN,
 )
 
+_LOGGER = logging.getLogger(__name__)
+
 BPT_OPTION_KEYS = (
     CONF_BPT_KEYCODE,
     CONF_BPT_SIP_USER,
@@ -57,19 +61,58 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
+    async def _async_validate_input(self, data: dict[str, str]) -> str | None:
+        """Return an error key when the credentials or device id are wrong."""
+        client = CameConnectClient(
+            async_get_clientsession(self.hass),
+            data[CONF_CLIENT_ID],
+            data[CONF_CLIENT_SECRET],
+            data[CONF_USERNAME],
+            data[CONF_PASSWORD],
+            DEFAULT_REDIRECT_URI,
+        )
+        try:
+            await client.ensure_token()
+        except CameAuthError:
+            return "invalid_auth"
+        except Exception:
+            # Not proof of bad input: a client registered on the beta redirect
+            # URI fails here until the URI is changed in Options, and the
+            # cloud may simply be unreachable. Let setup retry as before.
+            _LOGGER.debug("Login could not be validated during setup", exc_info=True)
+            return None
+
+        try:
+            await client.get_device_status(data[CONF_DEVICE_ID])
+        except Exception:
+            _LOGGER.debug("Device status could not be read during setup", exc_info=True)
+            return "device_not_found"
+        return None
+
     async def async_step_user(self, user_input: dict | None = None) -> FlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(
-                title="CAME Connect",
-                data={
-                    CONF_CLIENT_ID: user_input[CONF_CLIENT_ID],
-                    CONF_CLIENT_SECRET: user_input[CONF_CLIENT_SECRET],
-                    CONF_USERNAME: user_input[CONF_USERNAME],
-                    CONF_PASSWORD: user_input[CONF_PASSWORD],
-                    CONF_DEVICE_ID: user_input[CONF_DEVICE_ID],
-                },
-            )
-        return self.async_show_form(step_id="user", data_schema=STEP_USER_DATA_SCHEMA)
+            data = {
+                CONF_CLIENT_ID: user_input[CONF_CLIENT_ID],
+                CONF_CLIENT_SECRET: user_input[CONF_CLIENT_SECRET],
+                CONF_USERNAME: user_input[CONF_USERNAME],
+                CONF_PASSWORD: user_input[CONF_PASSWORD],
+                CONF_DEVICE_ID: str(user_input[CONF_DEVICE_ID]).strip(),
+            }
+            # A second entry for the same device would create entities with
+            # the same unique ids and a second websocket.
+            self._async_abort_entries_match({CONF_DEVICE_ID: data[CONF_DEVICE_ID]})
+
+            error = await self._async_validate_input(data)
+            if error is None:
+                return self.async_create_entry(title="CAME Connect", data=data)
+            errors["base"] = error
+
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(STEP_USER_DATA_SCHEMA, user_input or {}),
+            errors=errors,
+        )
 
     @staticmethod
     @callback
@@ -128,6 +171,16 @@ class CameConnectOptionsFlow(config_entries.OptionsFlow):
                 autocomplete="current-password",
             )
         )
+
+    @staticmethod
+    def _optional(key: str, current: dict[str, str]) -> vol.Optional:
+        """Optional field prefilled with the stored value.
+
+        The value is a suggestion, not a default: the frontend leaves an
+        emptied field out of the submission, and a default would then put
+        the old value back, making the option impossible to clear.
+        """
+        return vol.Optional(key, description={"suggested_value": current[key]})
 
     def _make_client(self, options: dict[str, str]) -> CameConnectClient:
         entry = self.config_entry
@@ -223,15 +276,12 @@ class CameConnectOptionsFlow(config_entries.OptionsFlow):
         preview: BptSetupPreview | None,
     ) -> vol.Schema:
         schema: dict = {
-            vol.Optional(CONF_BPT_SIP_PASSWORD, default=current[CONF_BPT_SIP_PASSWORD]):
-                self._password_selector(),
+            self._optional(CONF_BPT_SIP_PASSWORD, current): self._password_selector(),
         }
 
         current_sip_user = current[CONF_BPT_SIP_USER]
         if preview is None or not preview.slots:
-            schema[
-                vol.Optional(CONF_BPT_SIP_USER, default=current_sip_user)
-            ] = self._text_selector()
+            schema[self._optional(CONF_BPT_SIP_USER, current)] = self._text_selector()
             return vol.Schema(schema)
 
         slot_values = [slot.sip_user for slot in preview.slots]
@@ -239,9 +289,7 @@ class CameConnectOptionsFlow(config_entries.OptionsFlow):
             return vol.Schema(schema)
 
         if current_sip_user and current_sip_user not in slot_values:
-            schema[
-                vol.Optional(CONF_BPT_SIP_USER, default=current_sip_user)
-            ] = self._text_selector()
+            schema[self._optional(CONF_BPT_SIP_USER, current)] = self._text_selector()
             return vol.Schema(schema)
 
         select_options = [
@@ -340,20 +388,13 @@ class CameConnectOptionsFlow(config_entries.OptionsFlow):
             step_id="bpt_advanced",
             data_schema=vol.Schema(
                 {
-                    vol.Optional(CONF_BPT_SIP_HA1, default=current[CONF_BPT_SIP_HA1]):
-                        self._password_selector(),
-                    vol.Optional(CONF_BPT_DEVICE_TOKEN, default=current[CONF_BPT_DEVICE_TOKEN]):
-                        self._password_selector(),
-                    vol.Optional(CONF_BPT_KEYCODE, default=current[CONF_BPT_KEYCODE]):
-                        self._text_selector(),
-                    vol.Optional(CONF_BPT_SRC_ADDR, default=current[CONF_BPT_SRC_ADDR]):
-                        self._text_selector(),
-                    vol.Optional(CONF_BPT_SUBJECT_LABEL, default=current[CONF_BPT_SUBJECT_LABEL]):
-                        self._text_selector(),
-                    vol.Optional(CONF_BPT_TARGET_USER, default=current[CONF_BPT_TARGET_USER]):
-                        self._text_selector(),
-                    vol.Optional(CONF_BPT_PANEL_ADDR, default=current[CONF_BPT_PANEL_ADDR]):
-                        self._text_selector(),
+                    self._optional(CONF_BPT_SIP_HA1, current): self._password_selector(),
+                    self._optional(CONF_BPT_DEVICE_TOKEN, current): self._password_selector(),
+                    self._optional(CONF_BPT_KEYCODE, current): self._text_selector(),
+                    self._optional(CONF_BPT_SRC_ADDR, current): self._text_selector(),
+                    self._optional(CONF_BPT_SUBJECT_LABEL, current): self._text_selector(),
+                    self._optional(CONF_BPT_TARGET_USER, current): self._text_selector(),
+                    self._optional(CONF_BPT_PANEL_ADDR, current): self._text_selector(),
                 }
             ),
         )
