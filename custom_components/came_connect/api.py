@@ -44,6 +44,10 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 WS_LOGGER = logging.getLogger(__name__ + ".ws")  
 
+# Ping interval for the realtime websocket. aiohttp closes the connection when
+# a pong is not received in time, which lets us notice half-open connections.
+WS_HEARTBEAT_SECONDS = 30
+
 class CameAuthError(Exception):
     """Authentication/authorization failure (bad creds or rejected token)."""
 
@@ -725,6 +729,11 @@ class CameConnectClient:
     def _token_valid(self) -> bool:
         return bool(self._access_token) and time.monotonic() < self._expires_at
 
+    def invalidate_token(self) -> None:
+        """Drop the cached token so the next `ensure_token` logs in again."""
+        self._access_token = None
+        self._expires_at = 0.0
+
     async def ensure_token(self) -> str:
         if self._token_valid():
             return self._access_token  # type: ignore[return-value]
@@ -1344,8 +1353,13 @@ class CameWebsocketClient:
     Minimal WS client:
       - Connects with Authorization: Bearer <token>
       - Parses TEXT frames and calls `on_event(code, value)`
-      - Reconnects only when the server closes/errors
-      - No ping/pong or stale watchdog (by design for now)
+      - Sends a ping every `WS_HEARTBEAT_SECONDS`; a missing pong drops the
+        connection so the reconnect loop takes over
+      - Reconnects when the server closes/errors or the heartbeat fails
+      - Calls `on_reconnect` after every successful reconnect so the caller
+        can resync state that changed while the socket was down
+      - Calls `on_auth_rejected` when the server refuses the token, so the
+        next attempt does not reuse it
     """
 
     def __init__(
@@ -1354,11 +1368,15 @@ class CameWebsocketClient:
         ws_url: str,
         token_getter: Callable[[], Awaitable[str]],
         on_event: Callable[[int, Optional[int]], Awaitable[None]],
+        on_reconnect: Callable[[], Awaitable[None]] | None = None,
+        on_auth_rejected: Callable[[], None] | None = None,
     ):
         self._session = session
         self._ws_url = ws_url
         self._token_getter = token_getter
         self._on_event = on_event
+        self._on_reconnect = on_reconnect
+        self._on_auth_rejected = on_auth_rejected
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
 
@@ -1378,6 +1396,7 @@ class CameWebsocketClient:
 
     async def _run(self) -> None:
         backoff = 1
+        connected_before = False
         while not self._stop.is_set():
             try:
                 token = await self._token_getter()  # this should be the raw JWT (no "Bearer " prefix)
@@ -1400,9 +1419,18 @@ class CameWebsocketClient:
                     protocols=protocols,
                     headers=headers,
                     timeout=20,
+                    heartbeat=WS_HEARTBEAT_SECONDS,
                 ) as ws:
                     WS_LOGGER.info("WS connected")
                     backoff = 1
+
+                    if connected_before and self._on_reconnect is not None:
+                        # Events sent while we were disconnected are not replayed.
+                        try:
+                            await self._on_reconnect()
+                        except Exception:
+                            WS_LOGGER.warning("WS resync after reconnect failed", exc_info=True)
+                    connected_before = True
 
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
@@ -1423,6 +1451,10 @@ class CameWebsocketClient:
 
             except aiohttp.ClientResponseError as e:
                 WS_LOGGER.warning("WS HTTP error %s: %s", e.status, e)
+                if e.status in (401, 403) and self._on_auth_rejected is not None:
+                    # The cached token is still valid locally but the server
+                    # refuses it; force a fresh login for the next attempt.
+                    self._on_auth_rejected()
             except asyncio.CancelledError:
                 WS_LOGGER.debug("WS task cancelled")
                 break
