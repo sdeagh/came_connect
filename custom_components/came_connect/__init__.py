@@ -20,10 +20,6 @@ from .hub import CameEventHub
 COORD_LOGGER = logging.getLogger(f"{__name__}.coordinator")
 _LOGGER = logging.getLogger(__name__)
 
-async def async_setup(hass: HomeAssistant, config):
-    return True
-
-
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     # ---- ensure defaults / migrate options ----
     opts = dict(entry.options) if entry.options else {}

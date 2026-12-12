@@ -1,12 +1,16 @@
 {
   "domain": "came_connect",
   "name": "CAME Connect",
-  "version": "1.3",
-  "config_flow": true,
+  "categories": [
+    "security_safety.locks_access",
+    "security_safety.doorbells_intercoms"
+  ],
   "codeowners": ["@sdeagh"],
+  "config_flow": true,
+  "documentation": "https://github.com/sdeagh/came_connect",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "documentation": "https://github.com/sdeagh/came_connect",
   "issue_tracker": "https://github.com/sdeagh/came_connect/issues",
-  "requirements": []
+  "requirements": [],
+  "version": "1.3"
 }
