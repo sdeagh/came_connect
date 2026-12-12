@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     DOMAIN,
     PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED,
+    PHASE_PARTIAL_OPEN,
 )
 
 # Title-case labels for UI consistency
@@ -27,7 +28,8 @@ _PHASE_LABEL = {
     PHASE_CLOSED: "Closed",
     PHASE_OPENING: "Opening",
     PHASE_CLOSING: "Closing",
-    PHASE_STOPPED: "Stopped"
+    PHASE_STOPPED: "Stopped",
+    PHASE_PARTIAL_OPEN: "Partially open",
 }
 
 
