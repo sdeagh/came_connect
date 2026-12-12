@@ -17,6 +17,7 @@ import uuid
 
 from dataclasses import dataclass
 from urllib.parse import urlencode
+from xml.sax.saxutils import escape as _xml_escape
 
 from typing import Any, Dict, Optional, Callable, Awaitable, Mapping
 
@@ -500,15 +501,41 @@ def _truncate_label(label: str) -> str:
     return label[:24]
 
 
+def _header_safe(value: str) -> str:
+    """Drop control characters so a value cannot start a new SIP header line."""
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", value).strip()
+
+
 def _build_subject(src_addr: str, dst_addr: str, label: str) -> str:
-    return f"{src_addr};{dst_addr};00001;;{_truncate_label(label)}"
+    return _header_safe(f"{src_addr};{dst_addr};00001;;{_truncate_label(label)}")
+
+
+def _sip_status_code(status_line: str) -> int | None:
+    """Return the numeric code of a SIP status line, e.g. 200 for "SIP/2.0 200 OK"."""
+    match = re.match(r"SIP/\d\.\d\s+(\d{3})\b", status_line)
+    return int(match.group(1)) if match else None
+
+
+def _split_sip_message(data: bytes) -> tuple[bytes | None, bytes]:
+    """Split the first complete SIP message off `data`.
+
+    Returns (message, rest), or (None, data) when no complete message is buffered.
+    """
+    header_end = data.find(b"\r\n\r\n")
+    if header_end < 0:
+        return None, data
+    match = re.search(rb"^Content-Length:\s*(\d+)", data[:header_end], re.I | re.M)
+    total = header_end + 4 + (int(match.group(1)) if match else 0)
+    if len(data) < total:
+        return None, data
+    return data[:total], data[total:]
 
 
 def _build_open_door_xml(src_addr: str, dst_addr: str) -> str:
     return (
         "<BPT_COMMAND><COMMAND><type>OPEN_DOOR</type>"
-        f"<src_addr>{src_addr}</src_addr>"
-        f"<dst_addr>{dst_addr}</dst_addr>"
+        f"<src_addr>{_xml_escape(src_addr)}</src_addr>"
+        f"<dst_addr>{_xml_escape(dst_addr)}</dst_addr>"
         "</COMMAND></BPT_COMMAND>"
     )
 
@@ -517,8 +544,8 @@ def _build_aux_xml(src_addr: str, dst_addr: str, aux_code: int) -> str:
     return (
         "<BPT_COMMAND><COMMAND><type>AUX_COMMAND</type>"
         f"<aux_code>{aux_code}</aux_code>"
-        f"<src_addr>{src_addr}</src_addr>"
-        f"<dst_addr>{dst_addr}</dst_addr>"
+        f"<src_addr>{_xml_escape(src_addr)}</src_addr>"
+        f"<dst_addr>{_xml_escape(dst_addr)}</dst_addr>"
         "</COMMAND></BPT_COMMAND>"
     )
 
@@ -536,10 +563,12 @@ def _digest_response(
     nc: str | None = None,
     cnonce: str | None = None,
 ) -> str:
-    if password is not None:
-        ha1 = _md5(f"{user}:{realm}:{password}")
-    elif ha1_override:
+    # An explicit HA1 override wins over the password, like the other
+    # advanced overrides win over discovered values.
+    if ha1_override:
         ha1 = ha1_override
+    elif password is not None:
+        ha1 = _md5(f"{user}:{realm}:{password}")
     else:
         raise ValueError("Missing SIP auth secret")
     ha2 = _md5(f"{method}:{uri}")
@@ -1101,7 +1130,7 @@ class CameConnectClient:
             register_response = self._recv_sip_response(sock)
             register_status = self._response_status_line(register_response)
 
-            if "200" not in register_status:
+            if _sip_status_code(register_status) != 200:
                 register_response = self._retry_authenticated_request(
                     sock=sock,
                     response=register_response,
@@ -1123,7 +1152,7 @@ class CameConnectClient:
                 )
                 register_status = self._response_status_line(register_response)
 
-            if "200" not in register_status:
+            if _sip_status_code(register_status) != 200:
                 raise CameAuthError(f"SIP REGISTER failed: {register_status}")
 
             message_call_id = f"{uuid.uuid4().hex}@{local_ip}"
@@ -1143,7 +1172,7 @@ class CameConnectClient:
             message_response = self._recv_sip_response(sock)
             message_status = self._response_status_line(message_response)
 
-            if "200" not in message_status and "202" not in message_status:
+            if _sip_status_code(message_status) not in (200, 202):
                 message_response = self._retry_authenticated_request(
                     sock=sock,
                     response=message_response,
@@ -1167,7 +1196,7 @@ class CameConnectClient:
                 )
                 message_status = self._response_status_line(message_response)
 
-            if "200" not in message_status and "202" not in message_status:
+            if _sip_status_code(message_status) not in (200, 202):
                 raise CameApiError(f"SIP MESSAGE failed: {message_status}")
 
             return {
@@ -1209,25 +1238,31 @@ class CameConnectClient:
 
     @staticmethod
     def _recv_sip_response(sock: ssl.SSLSocket) -> str:
+        """Read the next final SIP response.
+
+        Provisional responses (1xx, e.g. "100 Trying") are skipped: the final
+        answer follows them. If nothing else arrives before the timeout, the
+        last provisional response is returned so the error names it.
+        """
         data = b""
+        provisional = b""
         sock.settimeout(5)
         try:
             while True:
+                message, data = _split_sip_message(data)
+                if message is not None:
+                    code = _sip_status_code(message.decode(errors="replace"))
+                    if code is not None and 100 <= code < 200:
+                        provisional = message
+                        continue
+                    return message.decode(errors="replace")
                 chunk = sock.recv(4096)
                 if not chunk:
                     break
                 data += chunk
-                decoded = data.decode(errors="replace")
-                if "\r\n\r\n" not in decoded:
-                    continue
-                match = re.search(r"Content-Length:\s*(\d+)", decoded, re.I)
-                content_len = int(match.group(1)) if match else 0
-                header_end = decoded.index("\r\n\r\n") + 4
-                if len(decoded) - header_end >= content_len:
-                    break
         except socket.timeout:
             pass
-        return data.decode(errors="replace")
+        return (data or provisional).decode(errors="replace")
 
     @staticmethod
     def _response_status_line(response: str) -> str:
@@ -1245,8 +1280,8 @@ class CameConnectClient:
         ha1_override: str | None,
         request_builder: Callable[[str, int], bytes],
     ) -> str:
-        status_line = self._response_status_line(response)
-        if "401" not in status_line and "407" not in status_line:
+        status_code = _sip_status_code(self._response_status_line(response))
+        if status_code not in (401, 407):
             return response
 
         challenge_header = ""
@@ -1258,7 +1293,7 @@ class CameConnectClient:
             return response
 
         challenge = _parse_digest_challenge(challenge_header)
-        method_auth = "Authorization" if "401" in status_line else "Proxy-Authorization"
+        method_auth = "Authorization" if status_code == 401 else "Proxy-Authorization"
         auth_header = _build_digest_auth_header(
             method_auth,
             challenge,
