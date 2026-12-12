@@ -1,0 +1,30 @@
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E",     # pycodestyle errors
+    "W",     # pycodestyle warnings
+    "F",     # pyflakes
+    "I",     # isort
+    "UP",    # pyupgrade
+    "B",     # flake8-bugbear
+    "C4",    # flake8-comprehensions
+    "PIE",   # flake8-pie
+    "SIM",   # flake8-simplify
+    "ASYNC", # flake8-async
+    "RUF",   # ruff-specific rules
+]
+ignore = [
+    "E501",   # line length is handled by the formatter
+    "RUF001", # typographic characters in strings are intentional
+    "RUF002", # typographic characters in docstrings are intentional
+    "RUF003", # typographic characters in comments are intentional
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests install Home Assistant stubs before importing the integration.
+"tests/*" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["custom_components.came_connect"]

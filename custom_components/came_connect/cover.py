@@ -7,28 +7,29 @@ from homeassistant.components.cover import (
     CoverEntity,
     CoverEntityFeature,
 )
-
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.entity import DeviceInfo
-
-from .const import (
-    DOMAIN,    
-    PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED,
-)
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import CameConnectClient
+from .const import (
+    DOMAIN,
+    PHASE_CLOSED,
+    PHASE_CLOSING,
+    PHASE_OPEN,
+    PHASE_OPENING,
+    PHASE_STOPPED,
+)
 
 _LOGGER = logging.getLogger(__name__)
+
 
 class CameGateCover(CoordinatorEntity, CoverEntity):
     _attr_name = "Gate"
     _attr_device_class = CoverDeviceClass.GATE
     _attr_supported_features = (
-        CoverEntityFeature.OPEN
-        | CoverEntityFeature.CLOSE
-        | CoverEntityFeature.STOP
+        CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE | CoverEntityFeature.STOP
     )
 
     def __init__(self, coordinator, client: CameConnectClient, device_id: str):
@@ -41,13 +42,15 @@ class CameGateCover(CoordinatorEntity, CoverEntity):
         self._direction: str | None = None  # "opening" | "closing" | None
 
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, self._device_id)},   # MUST match the sensors’ identifiers
+            identifiers={
+                (DOMAIN, self._device_id)
+            },  # MUST match the sensors’ identifiers
             name="Gate",
             manufacturer="CAME",
             model="CAME Connect",
             configuration_url="https://app.cameconnect.net/",
         )
- 
+
     # ---------- helpers ----------
     def _raw(self) -> list[int]:
         data = self.coordinator.data or {}
@@ -97,7 +100,11 @@ class CameGateCover(CoordinatorEntity, CoverEntity):
 
         # 2) Only fall back to % delta when phase didn’t tell us motion
         #    AND the position actually changed.
-        elif self._last_pos is not None and new_pos is not None and new_pos != self._last_pos:
+        elif (
+            self._last_pos is not None
+            and new_pos is not None
+            and new_pos != self._last_pos
+        ):
             if 0 < new_pos < 100:
                 self._direction = "opening" if new_pos > self._last_pos else "closing"
             elif new_pos == 0 and self._last_pos > 0:
@@ -115,7 +122,11 @@ class CameGateCover(CoordinatorEntity, CoverEntity):
     @property
     def current_cover_position(self) -> int | None:
         """Return the last known position (0–100)."""
-        return self._last_pos if self._last_pos is not None else self._pos_from_raw(self._raw())
+        return (
+            self._last_pos
+            if self._last_pos is not None
+            else self._pos_from_raw(self._raw())
+        )
 
     @property
     def is_closed(self) -> bool | None:
@@ -134,7 +145,11 @@ class CameGateCover(CoordinatorEntity, CoverEntity):
             return True
         if self._phase == PHASE_CLOSING:
             return False
-        return True if self._direction == "opening" else (False if self._direction == "closing" else None)
+        return (
+            True
+            if self._direction == "opening"
+            else (False if self._direction == "closing" else None)
+        )
 
     @property
     def is_closing(self) -> bool | None:
@@ -143,7 +158,11 @@ class CameGateCover(CoordinatorEntity, CoverEntity):
             return True
         if self._phase == PHASE_OPENING:
             return False
-        return True if self._direction == "closing" else (False if self._direction == "opening" else None)
+        return (
+            True
+            if self._direction == "closing"
+            else (False if self._direction == "opening" else None)
+        )
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -157,7 +176,9 @@ class CameGateCover(CoordinatorEntity, CoverEntity):
         return {
             "phase": self._phase,
             "phase_name": mapping.get(self._phase, "Unknown"),
-            "direction": (self._direction.capitalize() if self._direction else None),  # optional
+            "direction": (
+                self._direction.capitalize() if self._direction else None
+            ),  # optional
             "last_pos": self._last_pos,
             "raw_data": self._raw(),
         }
@@ -165,19 +186,22 @@ class CameGateCover(CoordinatorEntity, CoverEntity):
     # ---------- actions ----------
     async def async_open_cover(self, **kwargs):
         await self._client.send_command(self._device_id, 2)
-        
+
     async def async_close_cover(self, **kwargs):
         await self._client.send_command(self._device_id, 5)
-        
+
     async def async_stop_cover(self, **kwargs):
         # STOP = 129
         await self._client.send_command(self._device_id, 129)
-        
+
     async def async_set_cover_position(self, **kwargs):
         # Not implemented; unknown cloud command
         return
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities):
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities
+):
     data = hass.data[DOMAIN][entry.entry_id]
     coordinator = data["coordinator"]
     client: CameConnectClient = data["client"]

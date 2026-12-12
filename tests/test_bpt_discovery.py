@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 import sys
 import types
-from unittest.mock import AsyncMock
 import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -220,7 +220,9 @@ SAMPLE_SIPACCOUNTS = [
 
 class BptDiscoveryTests(unittest.TestCase):
     def test_extract_discovery_uses_selected_sip_user(self) -> None:
-        discovery = _extract_bpt_discovery(SAMPLE_DEVICE, preferred_sip_user=DUMMY_SIP_USER_TWO)
+        discovery = _extract_bpt_discovery(
+            SAMPLE_DEVICE, preferred_sip_user=DUMMY_SIP_USER_TWO
+        )
         self.assertEqual(discovery.keycode, DUMMY_KEYCODE)
         self.assertEqual(discovery.sip_user, DUMMY_SIP_USER_TWO)
         self.assertEqual(discovery.src_addr, DUMMY_SRC_ADDR_TWO)
@@ -228,7 +230,9 @@ class BptDiscoveryTests(unittest.TestCase):
         self.assertEqual(discovery.target_user, DUMMY_TARGET_USER)
         self.assertEqual(discovery.panel_addr, DUMMY_PANEL_ADDR)
 
-    def test_extract_discovery_requires_selection_when_multiple_slots_exist(self) -> None:
+    def test_extract_discovery_requires_selection_when_multiple_slots_exist(
+        self,
+    ) -> None:
         with self.assertRaises(CameApiError) as ctx:
             _extract_bpt_discovery(SAMPLE_DEVICE)
         self.assertIn(CONF_BPT_SIP_USER, str(ctx.exception))
@@ -270,7 +274,9 @@ class BptDiscoveryTests(unittest.TestCase):
         self.assertEqual(found["Keycode"], DUMMY_KEYCODE)
 
     def test_config_from_mapping_uses_discovered_defaults(self) -> None:
-        discovery = _extract_bpt_discovery(SAMPLE_DEVICE, preferred_sip_user=DUMMY_SIP_USER_TWO)
+        discovery = _extract_bpt_discovery(
+            SAMPLE_DEVICE, preferred_sip_user=DUMMY_SIP_USER_TWO
+        )
         discovery = api_module.BptDiscovery(
             keycode=discovery.keycode,
             sip_user=discovery.sip_user,
@@ -302,7 +308,9 @@ class BptDiscoveryTests(unittest.TestCase):
 
     def test_filter_sip_accounts_uses_sip_user_preference(self) -> None:
         accounts = _extract_bpt_sip_accounts(SAMPLE_SIPACCOUNTS)
-        matches = _filter_bpt_sip_accounts(accounts, preferred_sip_user=DUMMY_SIP_USER_TWO)
+        matches = _filter_bpt_sip_accounts(
+            accounts, preferred_sip_user=DUMMY_SIP_USER_TWO
+        )
         self.assertEqual(len(matches), 1)
         self.assertEqual(matches[0].device_token, DUMMY_DEVICE_TOKEN)
 
@@ -348,7 +356,9 @@ class BptResolveConfigTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(config.sip_user, DUMMY_SIP_USER_TWO)
         self.assertEqual(config.src_addr, DUMMY_SRC_ADDR_TWO)
 
-    async def test_setup_preview_returns_dropdown_context_from_sipaccounts(self) -> None:
+    async def test_setup_preview_returns_dropdown_context_from_sipaccounts(
+        self,
+    ) -> None:
         client = api_module.CameConnectClient(
             session=None,
             client_id="client",
@@ -388,7 +398,9 @@ class BptResolveConfigTests(unittest.IsolatedAsyncioTestCase):
             password="pass",
             redirect_uri="https://app.cameconnect.net/role",
         )
-        client.async_get_sip_accounts = AsyncMock(return_value=_extract_bpt_sip_accounts(SAMPLE_SIPACCOUNTS))
+        client.async_get_sip_accounts = AsyncMock(
+            return_value=_extract_bpt_sip_accounts(SAMPLE_SIPACCOUNTS)
+        )
 
         with self.assertRaises(CameApiError) as ctx:
             await client.async_resolve_bpt_door_config(

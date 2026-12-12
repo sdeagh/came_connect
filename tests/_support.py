@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
-from pathlib import Path
 import sys
 import types
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -63,7 +63,14 @@ def install_homeassistant_stubs() -> None:
         def __init_subclass__(cls, **kwargs):
             return super().__init_subclass__()
 
-        def async_show_form(self, *, step_id, data_schema=None, errors=None, description_placeholders=None):
+        def async_show_form(
+            self,
+            *,
+            step_id,
+            data_schema=None,
+            errors=None,
+            description_placeholders=None,
+        ):
             return {
                 "type": "form",
                 "step_id": step_id,
@@ -78,7 +85,14 @@ def install_homeassistant_stubs() -> None:
     class OptionsFlow:
         config_entry: ConfigEntry
 
-        def async_show_form(self, *, step_id, data_schema=None, errors=None, description_placeholders=None):
+        def async_show_form(
+            self,
+            *,
+            step_id,
+            data_schema=None,
+            errors=None,
+            description_placeholders=None,
+        ):
             return {
                 "type": "form",
                 "step_id": step_id,
@@ -187,7 +201,7 @@ def install_homeassistant_stubs() -> None:
     dt_mod = types.ModuleType("homeassistant.util.dt")
 
     def utcnow():
-        return dt.datetime.now(dt.timezone.utc)
+        return dt.datetime.now(dt.UTC)
 
     dt_mod.utcnow = utcnow
     sys.modules["homeassistant.util.dt"] = dt_mod

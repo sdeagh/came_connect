@@ -15,7 +15,9 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 
-def _build_bpt_device_info(device_id: str, metadata: BptDeviceMetadata | None) -> DeviceInfo:
+def _build_bpt_device_info(
+    device_id: str, metadata: BptDeviceMetadata | None
+) -> DeviceInfo:
     bpt_device_id = f"{device_id}_bpt"
     return DeviceInfo(
         identifiers={(DOMAIN, bpt_device_id)},
@@ -63,12 +65,18 @@ class _CameBptButtonBase(ButtonEntity):
             "subject_label": self._config.subject_label if self._config else None,
             "bpt_device_name": self._metadata.device_name if self._metadata else None,
             "bpt_unit_name": self._metadata.unit_name if self._metadata else None,
-            "bpt_entry_panel_name": self._metadata.entry_panel_name if self._metadata else None,
-            "bpt_open_door_label": self._metadata.open_door_label if self._metadata else None,
+            "bpt_entry_panel_name": self._metadata.entry_panel_name
+            if self._metadata
+            else None,
+            "bpt_open_door_label": self._metadata.open_door_label
+            if self._metadata
+            else None,
         }
 
     async def _resolve_config(self) -> BptDoorConfig:
-        self._config = await self._client.async_resolve_bpt_door_config(self._device_id, self._options)
+        self._config = await self._client.async_resolve_bpt_door_config(
+            self._device_id, self._options
+        )
         return self._config
 
     def _record_success(self, result: dict[str, object]) -> None:
@@ -95,7 +103,9 @@ class CameBptDoorButton(_CameBptButtonBase):
     @property
     def extra_state_attributes(self) -> dict[str, object]:
         attrs = super().extra_state_attributes
-        attrs["bpt_aux_count"] = len(self._metadata.aux_features) if self._metadata else 0
+        attrs["bpt_aux_count"] = (
+            len(self._metadata.aux_features) if self._metadata else 0
+        )
         attrs["bpt_aux_features"] = (
             [
                 {
@@ -143,7 +153,9 @@ class CameBptAuxButton(_CameBptButtonBase):
         super().__init__(client, device_id, options, metadata)
         self._feature = feature
         self._attr_name = feature.label
-        self._attr_unique_id = f"came_bpt_aux_{feature.feature_id}_{self._bpt_device_id}"
+        self._attr_unique_id = (
+            f"came_bpt_aux_{feature.feature_id}_{self._bpt_device_id}"
+        )
         self._attr_icon = "mdi:toggle-switch-variant"
 
     @property
@@ -164,7 +176,9 @@ class CameBptAuxButton(_CameBptButtonBase):
         self._last_run = dt_util.utcnow().isoformat()
         try:
             config = await self._resolve_config()
-            result = await self._client.async_open_bpt_aux(config, self._feature.aux_code)
+            result = await self._client.async_open_bpt_aux(
+                config, self._feature.aux_code
+            )
         except Exception as err:
             self._last_error = str(err)
             self.async_write_ha_state()
@@ -180,7 +194,9 @@ class CameBptAuxButton(_CameBptButtonBase):
         )
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities
+) -> None:
     if not BptDoorConfig.has_credentials(entry.options):
         return
 
@@ -189,11 +205,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     device_id = data["device_id"]
     metadata = None
     try:
-        metadata = await client.async_get_bpt_device_metadata(device_id, dict(entry.options))
+        metadata = await client.async_get_bpt_device_metadata(
+            device_id, dict(entry.options)
+        )
     except Exception:
-        _LOGGER.debug("BPT metadata lookup failed during setup; using fallback device labels", exc_info=True)
+        _LOGGER.debug(
+            "BPT metadata lookup failed during setup; using fallback device labels",
+            exc_info=True,
+        )
 
-    entities: list[ButtonEntity] = [CameBptDoorButton(client, device_id, dict(entry.options), metadata)]
+    entities: list[ButtonEntity] = [
+        CameBptDoorButton(client, device_id, dict(entry.options), metadata)
+    ]
     if metadata:
         entities.extend(
             CameBptAuxButton(client, device_id, dict(entry.options), feature, metadata)

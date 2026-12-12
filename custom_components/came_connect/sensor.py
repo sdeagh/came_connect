@@ -1,24 +1,26 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Optional
 
 from homeassistant.components.sensor import (
-    SensorEntity,
     SensorDeviceClass,
+    SensorEntity,
     SensorStateClass,
 )
-from homeassistant.helpers.entity import DeviceInfo
-from homeassistant.helpers.entity import EntityCategory
-from homeassistant.const import PERCENTAGE
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import PERCENTAGE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import DeviceInfo, EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
-    PHASE_OPEN, PHASE_CLOSED, PHASE_OPENING, PHASE_CLOSING, PHASE_STOPPED,
+    PHASE_CLOSED,
+    PHASE_CLOSING,
+    PHASE_OPEN,
+    PHASE_OPENING,
+    PHASE_STOPPED,
 )
 
 # Title-case labels for UI consistency
@@ -27,7 +29,7 @@ _PHASE_LABEL = {
     PHASE_CLOSED: "Closed",
     PHASE_OPENING: "Opening",
     PHASE_CLOSING: "Closing",
-    PHASE_STOPPED: "Stopped"
+    PHASE_STOPPED: "Stopped",
 }
 
 
@@ -50,7 +52,7 @@ class _BaseSensor(CoordinatorEntity, SensorEntity):
         states = data.get("States") or []
         return (states[2].get("Data") or []) if len(states) >= 3 else []
 
-    def _phase(self) -> Optional[int]:
+    def _phase(self) -> int | None:
         raw = self._raw()
         if len(raw) >= 1:
             try:
@@ -59,7 +61,7 @@ class _BaseSensor(CoordinatorEntity, SensorEntity):
                 pass
         return None
 
-    def _pos(self) -> Optional[int]:
+    def _pos(self) -> int | None:
         raw = self._raw()
         if len(raw) >= 2:
             try:
@@ -76,9 +78,9 @@ class CamePhaseSensor(_BaseSensor):
         super().__init__(coordinator, device_id, "Gate Phase", "phase")
 
     @property
-    def native_value(self) -> Optional[str]:
+    def native_value(self) -> str | None:
         phase = self._phase()
-        return _PHASE_LABEL.get(phase, None)
+        return _PHASE_LABEL.get(phase)
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -97,7 +99,7 @@ class CamePositionSensor(_BaseSensor):
         self._attr_state_class = SensorStateClass.MEASUREMENT
 
     @property
-    def native_value(self) -> Optional[int]:
+    def native_value(self) -> int | None:
         return self._pos()
 
     @property
@@ -113,7 +115,7 @@ class CameLastSeenSensor(_BaseSensor):
         self._attr_device_class = SensorDeviceClass.TIMESTAMP
 
     @property
-    def native_value(self) -> Optional[datetime]:
+    def native_value(self) -> datetime | None:
         val = (self.coordinator.data or {}).get("LastSeen")
         if not val:
             return None
@@ -135,10 +137,10 @@ class CameErrorSensor(_BaseSensor):
         super().__init__(coordinator, device_id, "Gate Error", "error")
 
     @property
-    def native_value(self) -> Optional[int]:
+    def native_value(self) -> int | None:
         data = self.coordinator.data or {}
         states = data.get("States") or []
-        last_nonzero: Optional[int] = None
+        last_nonzero: int | None = None
         for s in states:
             for key in ("ErrorCode", "ResponseCode"):
                 val = s.get(key)
@@ -151,7 +153,9 @@ class CameErrorSensor(_BaseSensor):
         return {"states": (self.coordinator.data or {}).get("States", [])}
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities):
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities
+):
     data = hass.data[DOMAIN][entry.entry_id]
     coordinator = data["coordinator"]
     device_id = data["device_id"]

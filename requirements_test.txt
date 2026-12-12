@@ -1,0 +1,2 @@
+aiohttp
+ruff==0.15.12

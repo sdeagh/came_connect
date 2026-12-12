@@ -40,9 +40,9 @@ DEFAULT_BPT_SIP_PROXY_PORT = 5061
 DEFAULT_BPT_AUTH_PASSWORD_PREFIX = "BptX1pM0b1l3"
 
 # Event / phase codes
-PHASE_OPEN        = 16
-PHASE_CLOSED      = 17
-PHASE_OPENING     = 32
-PHASE_CLOSING     = 33
-PHASE_STOPPED      = 19  # seen when STOP mid-travel
-EVENT_SNAPSHOT    = 23  # "ManeuverCountUpdate" / full snapshot
+PHASE_OPEN = 16
+PHASE_CLOSED = 17
+PHASE_OPENING = 32
+PHASE_CLOSING = 33
+PHASE_STOPPED = 19  # seen when STOP mid-travel
+EVENT_SNAPSHOT = 23  # "ManeuverCountUpdate" / full snapshot

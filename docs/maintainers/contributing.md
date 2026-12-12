@@ -31,6 +31,9 @@ That includes:
 Before committing, run:
 
 ```bash
+python3 -m pip install -r requirements_test.txt
+ruff check .
+ruff format --check .
 python3 -m py_compile custom_components/came_connect/*.py tests/*.py
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```

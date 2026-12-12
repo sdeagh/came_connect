@@ -67,7 +67,9 @@ def _metadata() -> BptDeviceMetadata:
     )
 
 
-def _preview(slots: tuple[BptMobileSlot, ...], selected_slot: BptMobileSlot | None = None) -> BptSetupPreview:
+def _preview(
+    slots: tuple[BptMobileSlot, ...], selected_slot: BptMobileSlot | None = None
+) -> BptSetupPreview:
     return BptSetupPreview(
         slots=slots,
         selected_slot=selected_slot,
@@ -117,7 +119,9 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["data"][CONF_BPT_SIP_PASSWORD], DUMMY_PASSWORD)
         self.assertEqual(result["data"][CONF_BPT_SIP_USER], DUMMY_SIP_USER_TWO)
 
-    async def test_async_step_bpt_requires_selection_when_multiple_slots_exist(self) -> None:
+    async def test_async_step_bpt_requires_selection_when_multiple_slots_exist(
+        self,
+    ) -> None:
         slot_one = BptMobileSlot(
             sip_user=DUMMY_SIP_USER_ONE,
             src_addr=DUMMY_SRC_ADDR_ONE,
@@ -130,7 +134,9 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         )
         flow = _flow()
         preview = _preview((slot_one, slot_two))
-        flow._async_get_bpt_preview = AsyncMock(side_effect=[(preview, None), (preview, None)])
+        flow._async_get_bpt_preview = AsyncMock(
+            side_effect=[(preview, None), (preview, None)]
+        )
 
         result = await flow.async_step_bpt({CONF_BPT_SIP_PASSWORD: DUMMY_PASSWORD})
 
@@ -150,13 +156,18 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         )
         flow = _flow()
 
-        schema = flow._build_bpt_schema(flow._current_options(), _preview((slot_one, slot_two)))
+        schema = flow._build_bpt_schema(
+            flow._current_options(), _preview((slot_one, slot_two))
+        )
         field = _schema_value(schema, CONF_BPT_SIP_USER)
 
         self.assertIsNotNone(field)
         self.assertEqual(field.__class__.__name__, "SelectSelector")
         self.assertEqual(len(field.config.options), 2)
-        self.assertEqual(field.config.options[0]["label"], f"{DUMMY_SLOT_ONE_LABEL} ({DUMMY_SIP_USER_ONE})")
+        self.assertEqual(
+            field.config.options[0]["label"],
+            f"{DUMMY_SLOT_ONE_LABEL} ({DUMMY_SIP_USER_ONE})",
+        )
 
     async def test_build_bpt_placeholders_report_detected_token_source(self) -> None:
         slot = BptMobileSlot(
@@ -166,7 +177,9 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         )
         flow = _flow()
 
-        placeholders = flow._build_bpt_placeholders(_preview((slot,), selected_slot=slot), None)
+        placeholders = flow._build_bpt_placeholders(
+            _preview((slot,), selected_slot=slot), None
+        )
 
         self.assertEqual(placeholders["device_name"], DUMMY_DEVICE_NAME)
         self.assertEqual(placeholders["entry_panel_name"], DUMMY_ENTRY_PANEL_NAME)

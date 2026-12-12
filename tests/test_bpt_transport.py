@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
-from unittest.mock import AsyncMock, patch
 import unittest
+from unittest.mock import AsyncMock, patch
 
 from _support import ROOT, ensure_custom_component_packages, load_module
 
@@ -53,23 +52,27 @@ class BptTransportTests(unittest.IsolatedAsyncioTestCase):
             redirect_uri="https://app.cameconnect.net/role",
         )
 
-    async def test_async_open_bpt_door_keeps_xipregister_status_and_subject(self) -> None:
+    async def test_async_open_bpt_door_keeps_xipregister_status_and_subject(
+        self,
+    ) -> None:
         config = _make_config()
         self.client._request = AsyncMock(return_value=(403, {"error": "forbidden"}))
 
         async def fake_to_thread(func, *args, **kwargs):
             return func(*args, **kwargs)
 
-        with patch.object(api_module.asyncio, "to_thread", new=fake_to_thread):
-            with patch.object(
+        with (
+            patch.object(api_module.asyncio, "to_thread", new=fake_to_thread),
+            patch.object(
                 self.client,
                 "_send_bpt_xml_command",
                 return_value={
                     "register_status": "SIP/2.0 200 OK",
                     "message_status": "SIP/2.0 202 Accepted",
                 },
-            ) as send_mock:
-                result = await self.client.async_open_bpt_door(config)
+            ) as send_mock,
+        ):
+            result = await self.client.async_open_bpt_door(config)
 
         send_mock.assert_called_once()
         sent_config, sent_body, sent_subject = send_mock.call_args.args
@@ -77,7 +80,9 @@ class BptTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("<type>OPEN_DOOR</type>", sent_body)
         self.assertEqual(
             sent_subject,
-            api_module._build_subject(config.src_addr, config.panel_addr, config.subject_label),
+            api_module._build_subject(
+                config.src_addr, config.panel_addr, config.subject_label
+            ),
         )
         self.assertEqual(result["xipregister_status"], 403)
         self.assertEqual(result["message_status"], "SIP/2.0 202 Accepted")
@@ -89,16 +94,18 @@ class BptTransportTests(unittest.IsolatedAsyncioTestCase):
         async def fake_to_thread(func, *args, **kwargs):
             return func(*args, **kwargs)
 
-        with patch.object(api_module.asyncio, "to_thread", new=fake_to_thread):
-            with patch.object(
+        with (
+            patch.object(api_module.asyncio, "to_thread", new=fake_to_thread),
+            patch.object(
                 self.client,
                 "_send_bpt_xml_command",
                 return_value={
                     "register_status": "SIP/2.0 200 OK",
                     "message_status": "SIP/2.0 202 Accepted",
                 },
-            ) as send_mock:
-                result = await self.client.async_open_bpt_aux(config, 3)
+            ) as send_mock,
+        ):
+            result = await self.client.async_open_bpt_aux(config, 3)
 
         send_mock.assert_called_once()
         sent_config, sent_body, sent_subject = send_mock.call_args.args
@@ -123,7 +130,10 @@ class BptTransportTests(unittest.IsolatedAsyncioTestCase):
             body="<xml/>",
         ).decode()
 
-        self.assertIn(f"MESSAGE sip:{DUMMY_TARGET_USER}@{DUMMY_KEYCODE}.xip.cameconnect.net SIP/2.0", request)
+        self.assertIn(
+            f"MESSAGE sip:{DUMMY_TARGET_USER}@{DUMMY_KEYCODE}.xip.cameconnect.net SIP/2.0",
+            request,
+        )
         self.assertNotIn("Subject:", request)
         self.assertIn("Content-Type: text/xml", request)
 
