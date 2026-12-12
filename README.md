@@ -49,6 +49,10 @@
 
 ### Option A — HACS (Custom repository)
 
+[![Open your Home Assistant instance and open this repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=sdeagh&repository=came_connect&category=integration)
+
+Click the button above, or add the repository manually:
+
 1. In HACS → **Integrations** → 3-dot menu → **Custom repositories**.
 2. Repository: `https://github.com/sdeagh/came_connect`
    Category: **Integration** → **Add**.
@@ -65,6 +69,10 @@
 ---
 
 ## 🔧 Configuration (UI)
+
+Once installed and Home Assistant has been restarted, add the integration with one click:
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=came_connect)
 
 When adding the integration you’ll be prompted for:
 
