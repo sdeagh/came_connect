@@ -1,0 +1,90 @@
+{
+    "config": {
+        "step": {
+            "user": {
+                "title": "CAME Connect",
+                "description": "Gib deine Zugangsdaten für CAME Connect und die Geräte-ID ein.",
+                "data": {
+                    "client_id": "Client-ID",
+                    "client_secret": "Client-Geheimnis",
+                    "username": "Benutzername (E-Mail-Adresse)",
+                    "password": "Passwort",
+                    "device_id": "Geräte-ID"
+                }
+            }
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Optionen",
+                "description": "Wähle die Einstellungen aus, die du ändern möchtest.",
+                "menu_options": {
+                    "cloud": "Cloud-Einstellungen",
+                    "bpt": "BPT/X1-Türöffnertaste",
+                    "bpt_advanced": "Erweiterte BPT-Vorgaben",
+                    "disable_bpt": "BPT/X1-Türöffnertaste deaktivieren"
+                },
+                "menu_option_descriptions": {
+                    "cloud": "Einstellungen für die OAuth-Weiterleitung und die Echtzeitverbindung. Normalerweise musst du diese nicht ändern.",
+                    "bpt": "Richte die optionale Türöffnertaste der BPT/X1-Sprechanlage ein.",
+                    "bpt_advanced": "Technische Vorgaben zur Fehlersuche oder zum Festlegen erprobter Protokollwerte.",
+                    "disable_bpt": "Entferne die gespeicherten BPT/X1-Zugangsdaten und manuellen Vorgaben aus dieser Integration."
+                }
+            },
+            "cloud": {
+                "title": "Cloud-Einstellungen",
+                "description": "Normalerweise bleiben die Standardwerte unverändert. Ändere sie nur, wenn dein CAME-Client eine andere Weiterleitungs-URI oder einen anderen Echtzeit-Endpunkt verwendet.",
+                "data": {
+                    "redirect_uri": "Weiterleitungs-URI",
+                    "websocket_url": "WebSocket-URL für Echtzeitdaten"
+                },
+                "data_description": {
+                    "redirect_uri": "OAuth-Weiterleitungs-URI für die Anmeldung. In der Regel solltest du den Standardwert beibehalten.",
+                    "websocket_url": "Echtzeit-Endpunkt für aktuelle Meldungen zum Torstatus."
+                }
+            },
+            "bpt": {
+                "title": "BPT/X1-Türöffnertaste",
+                "description": "Nur für BPT/X1-Sprechanlagen wie die XTS7-Innenmonitore. In der Regel benötigst du nur das SIP-Passwort der mobilen App.\n\nErkennungsstatus: {discovery_status}\nAusgewählter App-Slot: {selected_sip_user}\nSprechanlage: {device_name}\nTürstation: {entry_panel_name}\nBezeichnung der Türöffneraktion: {open_door_label}\nTokenquelle: {token_source}",
+                "data": {
+                    "bpt_sip_password": "SIP-Passwort der mobilen App",
+                    "bpt_sip_user": "App-Slot / SIP-Benutzer"
+                },
+                "data_description": {
+                    "bpt_sip_password": "Passwort des SIP-Kontos der mobilen App zum Öffnen der Tür.",
+                    "bpt_sip_user": "Eine Auswahlliste erscheint, wenn die verfügbaren App-Slots automatisch erkannt werden."
+                }
+            },
+            "bpt_advanced": {
+                "title": "Erweiterte BPT-Vorgaben",
+                "description": "Verwende diese Angaben nur, wenn die automatische Erkennung fehlschlägt oder du erprobte Werte aus Protokollmitschnitten vorgeben möchtest.",
+                "data": {
+                    "bpt_sip_ha1": "SIP-HA1 der mobilen App vorgeben",
+                    "bpt_device_token": "Älteres Gerätetoken vorgeben",
+                    "bpt_keycode": "BPT-Tastencode vorgeben",
+                    "bpt_src_addr": "L3-Quelladresse vorgeben",
+                    "bpt_subject_label": "Betreff vorgeben",
+                    "bpt_target_user": "SIP-Zielbenutzer vorgeben",
+                    "bpt_panel_addr": "L3-Adresse der Türstation vorgeben"
+                },
+                "data_description": {
+                    "bpt_sip_ha1": "Erweiterte Alternative zum SIP-Passwort der mobilen App.",
+                    "bpt_device_token": "Ältere manuelle Tokenvorgabe. Das Token wird normalerweise über /api/sipaccounts erkannt.",
+                    "bpt_keycode": "Gib nur dann einen bestimmten BPT-Tastencode vor, wenn die Metadaten falsch erkannt wurden.",
+                    "bpt_src_addr": "Gib eine bestimmte L3-Adresse der mobilen App vor.",
+                    "bpt_subject_label": "Gib den SIP-Betreff für die Türöffnernachricht vor.",
+                    "bpt_target_user": "Gib den SIP-Zielbenutzer vor. Dies ist in der Regel die Türstation.",
+                    "bpt_panel_addr": "Gib die L3-Adresse der Türstation für die XML-Türöffnernachricht vor."
+                }
+            },
+            "disable_bpt": {
+                "title": "BPT/X1-Türöffnertaste deaktivieren",
+                "description": "Dadurch werden das gespeicherte BPT/X1-Passwort, der SIP-Benutzer, der HA1-Wert und alle manuellen BPT-Vorgaben aus dieser Integration entfernt. Die Torsteuerung bleibt verfügbar."
+            }
+        },
+        "error": {
+            "slot_required": "Wähle vor dem Speichern einen App-Slot aus."
+        }
+    }
+}
